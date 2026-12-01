@@ -86,7 +86,7 @@ async def _seed(path: Path) -> int:
 
 async def _link_secret() -> tuple[str, str]:
     settings = get_settings()
-    if settings.entry_link_secret:
+    if settings.link_secret_usable:
         return settings.entry_link_secret, "env"
     await asyncio.to_thread(upgrade_to_head, settings.database_url)
     db = Database(settings.database_url)

@@ -251,3 +251,11 @@ def test_admin_can_reveal_the_link_key(tmp_path) -> None:  # type: ignore[no-unt
         assert body == {"source": "env", "secret": LINK_SECRET}
         audit = c.get("/api/admin/audit").json()["items"]
         assert any(a["action"] == "link_secret.revealed" for a in audit)
+
+
+def test_a_short_link_secret_is_ignored_not_fatal(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = make_settings(tmp_path, environment="production", entry_link_secret="short")
+    with TestClient(create_app(settings), base_url="https://tutor.example") as c:
+        assert c.get("/api/ready").json()["signed_links"] == "generated"
+        key = c.app.state.ai_tutor.link_secret  # type: ignore[attr-defined]
+        assert key != "short" and len(key) >= 32

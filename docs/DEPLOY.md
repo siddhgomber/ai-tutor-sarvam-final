@@ -97,7 +97,7 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 |---|---|
 | `ENVIRONMENT=production` | Secure cookies, HSTS, no API docs; always checks link signatures. |
 | `DATABASE_URL` | PostgreSQL. `postgres://…` and `?sslmode=require` URLs are accepted. Empty = SQLite fallback (warned). |
-| `ENTRY_LINK_SECRET` | Optional. 32+ characters shared with Buddy's World. Empty = the deployment makes and keeps its own key. |
+| `ENTRY_LINK_SECRET` | Optional. 32+ random characters shared with Buddy's World. Empty, or under 16 characters (ignored with a warning) = the deployment makes and keeps its own key. |
 | `GEMINI_API_KEYS` | Billed key(s), comma-separated. Without a working key, replies show "try again". |
 | `HOST_API_KEY` | Turns on the reminders feed for Buddy's World. |
 | `EMBED_ORIGINS` | Only if Buddy's World shows ELSA in an `<iframe>`. |

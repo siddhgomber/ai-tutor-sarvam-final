@@ -6,11 +6,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BACKEND_DIR.parent
+MIN_LINK_SECRET = 16  # shorter ENTRY_LINK_SECRET values are ignored (the app makes its own key)
+GOOD_LINK_SECRET = 32  # recommended length; between 16 and 31 works with a warning
 DEFAULT_SQLITE_URL = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'data' / 'tutor.db').as_posix()}"
 
 
@@ -125,14 +127,11 @@ class Settings(BaseSettings):
             url = url.replace("sslmode=", "ssl=")
         return url
 
-    @model_validator(mode="after")
-    def _link_secret_strength(self) -> Settings:
-        if self.entry_link_secret and len(self.entry_link_secret) < 32:
-            raise ValueError(
-                "ENTRY_LINK_SECRET is too short: use 32+ random characters, or leave it empty and ELSA makes "
-                "its own key on first start (docs/HOST-INTEGRATION.md)."
-            )
-        return self
+    @property
+    def link_secret_usable(self) -> bool:
+        """A set ENTRY_LINK_SECRET is used when it has 16+ characters (32+ recommended; shorter ones are
+        ignored with a warning and the deployment's own key is used instead). Never a reason not to start."""
+        return len(self.entry_link_secret) >= MIN_LINK_SECRET
         if len(self.entry_link_secret) < 32:
             raise ValueError(
                 "Production needs signed entry links: set ENTRY_LINK_SECRET to a random string of 32+ characters "

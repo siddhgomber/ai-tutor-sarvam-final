@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
 
 from ai_tutor.config import Settings
 
@@ -33,13 +32,13 @@ def test_host_style_postgres_urls_use_asyncpg() -> None:
     assert s.database_url == "postgresql+asyncpg://u:p@db:5432/tutor"
 
 
-def test_link_secret_is_optional_but_must_be_long() -> None:
+def test_link_secret_is_optional_and_never_stops_startup() -> None:
     url = "postgresql+asyncpg://u:p@db:5432/tutor"
     # Empty is fine everywhere: production makes its own key at startup (tests/test_entry_and_security.py).
-    assert make(environment="production", database_url=url, entry_link_secret="")
-    assert make(environment="development", entry_link_secret="")
-    with pytest.raises(ValidationError, match="ENTRY_LINK_SECRET is too short"):
-        make(environment="production", database_url=url, entry_link_secret="too-short")
+    assert not make(environment="production", database_url=url, entry_link_secret="").link_secret_usable
+    assert make(environment="production", database_url=url, entry_link_secret="r" * 30).link_secret_usable
+    # Too short to trust: still starts, and the deployment's own key is used instead.
+    assert not make(environment="production", database_url=url, entry_link_secret="too-short").link_secret_usable
 
 
 def test_origin_lists_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

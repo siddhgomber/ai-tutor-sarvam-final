@@ -1,6 +1,7 @@
 """The key that signs Buddy's World entry links.
 
-ENTRY_LINK_SECRET wins when it is set. Otherwise a production runtime makes its own random key on first
+ENTRY_LINK_SECRET wins when it is set (16+ characters; 32+ recommended; a shorter one is ignored with a
+warning, never a crash). Otherwise a production runtime makes its own random key on first
 start and keeps it in the database (app_settings), so a fresh container needs no setup and restarts keep
 the same key. Share the key with Buddy's World from the admin console (Settings) or
 `python -m ai_tutor link-secret`. Never logged.
@@ -14,7 +15,7 @@ from typing import Literal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings
+from ..config import GOOD_LINK_SECRET, MIN_LINK_SECRET, Settings
 from ..logs import log
 from ..models import AppSetting
 
@@ -48,8 +49,16 @@ async def ensure_stored_secret(session: AsyncSession) -> str:
 
 async def resolve_link_secret(session: AsyncSession, settings: Settings) -> tuple[str, Source]:
     """The key /in checks, and where it came from. Development without a key accepts unsigned links."""
-    if settings.entry_link_secret:
+    if settings.entry_link_secret and settings.link_secret_usable:
+        if len(settings.entry_link_secret) < GOOD_LINK_SECRET:
+            log.warning("entry_link_secret_short", length=len(settings.entry_link_secret), recommended=GOOD_LINK_SECRET)
         return settings.entry_link_secret, "env"
+    if settings.entry_link_secret:
+        log.warning(
+            "entry_link_secret_ignored",
+            reason=f"shorter than {MIN_LINK_SECRET} characters",
+            hint="remove ENTRY_LINK_SECRET or use 32+ random characters; using this deployment's own key",
+        )
     if settings.environment == "production" and not settings.allow_unsigned_entry:
         return await ensure_stored_secret(session), "generated"
     return "", "none"
