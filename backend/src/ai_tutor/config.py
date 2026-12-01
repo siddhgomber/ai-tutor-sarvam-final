@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BACKEND_DIR.parent
+DEFAULT_SQLITE_URL = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'data' / 'tutor.db').as_posix()}"
 
 
 class Settings(BaseSettings):
@@ -20,13 +21,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
 
-    # Database: SQLite by default (zero setup); PostgreSQL in production, e.g.
-    # postgresql+asyncpg://tutor:secret@db:5432/tutor
-    database_url: str = f"sqlite+aiosqlite:///{(BACKEND_DIR / 'data' / 'tutor.db').as_posix()}"
+    # Database: PostgreSQL in production, e.g. postgresql+asyncpg://tutor:secret@db:5432/tutor.
+    # With no DATABASE_URL the app falls back to SQLite in backend/data (zero setup). In production that
+    # file lives inside the container, so mount a volume at /app/backend/data or add PostgreSQL.
+    database_url: str = DEFAULT_SQLITE_URL
     db_echo: bool = False
-    # Production runs on PostgreSQL only (SQLite is for local development and tests). Set this only
-    # to run a production-mode check locally, never on a server.
+    # Silences the startup warning about running production on SQLite (a single small server with a volume).
     allow_sqlite_in_production: bool = False
+    # How long startup waits for a configured PostgreSQL to accept connections before giving up.
+    database_wait_seconds: float = 60
     auto_migrate: bool = True  # run `alembic upgrade head` at startup (single-instance deployments)
 
     # Gemini (same key format as the Live tutor: JSON list, comma or newline separated)
@@ -58,8 +61,9 @@ class Settings(BaseSettings):
     host_api_key: str = ""
 
     # Signed entry links: Buddy's World opens /in?uid=..&name=..[&centre=..]&ts=<unix s>&sig=<hex> where
-    # sig = HMAC-SHA256(ENTRY_LINK_SECRET, "uid\nname\ncentre\nts") (docs/HOST-INTEGRATION.md). Required in
-    # production; empty in development = unsigned links are accepted.
+    # sig = HMAC-SHA256(key, "uid\nname\ncentre\nts") (docs/HOST-INTEGRATION.md). Production always checks
+    # signatures: with ENTRY_LINK_SECRET empty, each deployment makes its own key on first start and keeps
+    # it in the database (services/link_secret.py). Empty in development = unsigned links are accepted.
     entry_link_secret: str = ""
     entry_link_max_age_seconds: int = 300
     # Production escape hatch for a closed demo with no host app. Never on a real server.
@@ -87,10 +91,11 @@ class Settings(BaseSettings):
     reply_rate_per_minute: int = 20
     max_audio_mb: float = 10
 
-    allowed_origins: list[str] = Field(default_factory=list)
+    # Comma-separated in the environment (NoDecode: never parsed as JSON, so EMBED_ORIGINS= is just empty).
+    allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # Sites allowed to show the app inside an <iframe> (e.g. the host app's web origin). Empty = never
     # framed (X-Frame-Options: DENY). When set, the session cookie becomes SameSite=None; Secure.
-    embed_origins: list[str] = Field(default_factory=list)
+    embed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_request_mb: float = 12
     frontend_dist: Path = ROOT_DIR / "dist"
     content_file: Path = ROOT_DIR / "content" / "moments.json"
@@ -109,6 +114,8 @@ class Settings(BaseSettings):
         if not isinstance(v, str):
             return v
         url = v.strip()
+        if not url:
+            return DEFAULT_SQLITE_URL  # DATABASE_URL= (an unresolved host reference) → SQLite fallback
         for prefix in ("postgres://", "postgresql://"):
             if url.startswith(prefix):
                 url = "postgresql+asyncpg://" + url[len(prefix) :]
@@ -119,19 +126,13 @@ class Settings(BaseSettings):
         return url
 
     @model_validator(mode="after")
-    def _postgres_in_production(self) -> Settings:
-        production = self.environment == "production" and not self.allow_sqlite_in_production
-        if production and not self.database_url.startswith("postgresql"):
+    def _link_secret_strength(self) -> Settings:
+        if self.entry_link_secret and len(self.entry_link_secret) < 32:
             raise ValueError(
-                "Production needs PostgreSQL: set DATABASE_URL to postgresql://… (SQLite is for development only). "
-                "On Railway or Render, add a PostgreSQL database and point DATABASE_URL at it (docs/DEPLOY.md)."
+                "ENTRY_LINK_SECRET is too short: use 32+ random characters, or leave it empty and ELSA makes "
+                "its own key on first start (docs/HOST-INTEGRATION.md)."
             )
         return self
-
-    @model_validator(mode="after")
-    def _signed_entry_in_production(self) -> Settings:
-        if self.environment != "production" or self.allow_unsigned_entry:
-            return self
         if len(self.entry_link_secret) < 32:
             raise ValueError(
                 "Production needs signed entry links: set ENTRY_LINK_SECRET to a random string of 32+ characters "
@@ -160,6 +161,11 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @property
+    def sqlite_fallback(self) -> bool:
+        """Production running on SQLite (no PostgreSQL configured): works, but warn loudly."""
+        return self.environment == "production" and self.is_sqlite
 
 
 @lru_cache

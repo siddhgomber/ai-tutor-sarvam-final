@@ -6,6 +6,7 @@ ai-tutor seed-content [--file PATH]     (loads moments.json if the moments table
 ai-tutor serve [--host H] [--port P]
 ai-tutor audio-check [--save FILE.wav]  (realtime voice + listening against real Gemini Live)
 ai-tutor make-link <uid> <name> [--centre C] [--base URL]   (a signed /in link, for testing)
+ai-tutor link-secret                    (prints the key Buddy's World signs links with)
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from .models import AdminUser
 from .security.links import signed_entry_url
 from .security.passwords import hash_password, password_problem
 from .services.content import seed_if_empty
+from .services.link_secret import resolve_link_secret
 
 
 def _ask_password() -> str:
@@ -82,6 +84,18 @@ async def _seed(path: Path) -> int:
     return 0
 
 
+async def _link_secret() -> tuple[str, str]:
+    settings = get_settings()
+    if settings.entry_link_secret:
+        return settings.entry_link_secret, "env"
+    await asyncio.to_thread(upgrade_to_head, settings.database_url)
+    db = Database(settings.database_url)
+    async with db.sessionmaker() as s:
+        found = await resolve_link_secret(s, settings)
+    await db.dispose()
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="ai-tutor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -105,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p.add_argument("--centre", default=None)
     p.add_argument("--base", default="http://localhost:8000")
+    sub.add_parser("link-secret", help="print the key Buddy's World signs entry links with")
     args = ap.parse_args(argv)
 
     if args.cmd in ("create-admin", "reset-admin-password"):
@@ -119,13 +134,24 @@ def main(argv: list[str] | None = None) -> int:
         upgrade_to_head(get_settings().database_url)
         return 0
     if args.cmd == "make-link":
-        settings = get_settings()
-        if not settings.entry_link_secret:
+        secret, _ = asyncio.run(_link_secret())
+        if not secret:
             query = urlencode({"uid": args.uid, "name": args.name, **({"centre": args.centre} if args.centre else {})})
             print(f"{args.base.rstrip('/')}/in?{query}")
-            print("(unsigned: ENTRY_LINK_SECRET is not set, so this works in development only)", file=sys.stderr)
+            print("(unsigned: development accepts links without a signature)", file=sys.stderr)
             return 0
-        print(signed_entry_url(args.base, settings.entry_link_secret, args.uid, args.name, args.centre))
+        print(signed_entry_url(args.base, secret, args.uid, args.name, args.centre))
+        return 0
+    if args.cmd == "link-secret":
+        secret, source = asyncio.run(_link_secret())
+        if not secret:
+            print("No key: development accepts unsigned links. Production makes one on first start.", file=sys.stderr)
+            return 1
+        print(secret)
+        print(
+            f"(from {'ENTRY_LINK_SECRET' if source == 'env' else 'this deployment, generated on first start'})",
+            file=sys.stderr,
+        )
         return 0
     if args.cmd == "admin-count":
         return asyncio.run(_admin_count())

@@ -51,19 +51,14 @@ if (-not (Test-Path $envFile)) {
     "GEMINI_API_KEYS=$key",
     "EVALUATOR=$evaluator",
     "HOST_API_KEY=$(NewSecret 40)",
-    "ENTRY_LINK_SECRET=$(NewSecret 48)",
     'COOKIE_SECURE=true',
     'SCHOOL_TIMEZONE=Asia/Kolkata'
   ) | Set-Content -Path $envFile -Encoding ASCII
   Say ""; Say "Created .env (evaluator: $evaluator; Gemini key copied from backend\.env: $([bool]$key))"
 } else {
   Say ""; Say 'Using the existing .env'
-  # Older .env files predate signed links: add a secret once (production refuses to start without it).
-  if (-not (Select-String -Path $envFile -Pattern '^\s*ENTRY_LINK_SECRET\s*=\s*\S' -Quiet)) {
-    Add-Content -Path $envFile -Value "ENTRY_LINK_SECRET=$(NewSecret 48)" -Encoding ASCII
-    Say 'Added ENTRY_LINK_SECRET to .env'
-  }
 }
+# No ENTRY_LINK_SECRET needed: the app makes its own link key on first start and keeps it.
 
 # 3. Build and start.
 if ((Run 'build image' 'docker compose build --progress=plain') -ne 0) { Say 'BUILD FAILED - see docker-check.log'; exit 1 }
@@ -108,5 +103,6 @@ Run 'containers' 'docker compose ps' | Out-Null
 Run 'app log (last 60 lines)' 'docker compose logs app --tail 60' | Out-Null
 Say ""
 Say 'Try it: docker compose exec app python -m ai_tutor make-link test-teacher Priya   then open that link in Chrome (it works for 5 minutes).'
+Say 'Link key for Buddy''s World: docker compose exec app python -m ai_tutor link-secret   (or admin console > Settings)'
 Say 'Admin console: docker compose exec app python -m ai_tutor create-admin <username>  then  http://localhost:8000/admin'
 Say 'Stop:  docker compose down'

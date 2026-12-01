@@ -527,10 +527,17 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
               ]
             : [];
         });
+      const correct = grammarResults(m, last);
+      const wentWell = [...new Set(runTurns(m, last).flatMap((t) => last.firstAttempts[t.id]?.feedback.positives ?? []))].slice(0, 2);
       return wait({
         momentId: id,
         title: m.title,
         firstCompletion,
+        attempt: previous.length + 1,
+        correct: correct.filter(Boolean).length,
+        total: correct.length,
+        previousCorrect: before ? grammarResults(m, before).filter(Boolean).length : null,
+        wentWell,
         unlocked: unlocked ? { id: unlocked.id, title: unlocked.title } : null,
         nextMomentId: next?.id ?? null,
         practise: fixesOf(last),

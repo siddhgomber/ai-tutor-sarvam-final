@@ -57,7 +57,7 @@ describe('Tell me what happened', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('heading', { name: 'Next Time, You Could Say' })).toBeInTheDocument();
     expect(screen.queryByText(/Rohan/)).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Grammar Fix' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Tell Another' }));
     expect(await screen.findByRole('heading', { name: 'Earlier Stories' })).toBeInTheDocument();
   });

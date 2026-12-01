@@ -115,7 +115,14 @@ def test_secure_cookie_and_hsts_in_production(tmp_path) -> None:  # type: ignore
 
 def test_ready_reports_database(client: TestClient) -> None:
     body = client.get("/api/ready").json()
-    assert body == {"ok": True, "database": "ok", "database_kind": body["database_kind"], "evaluator": "rules"}
+    assert body == {
+        "ok": True,
+        "database": "ok",
+        "database_kind": body["database_kind"],
+        "database_fallback": False,
+        "signed_links": "none",  # development without ENTRY_LINK_SECRET accepts unsigned links
+        "evaluator": "rules",
+    }
     assert body["database_kind"] in {"sqlite", "postgresql"}  # postgresql when TEST_DATABASE_URL is set
 
 
@@ -204,3 +211,43 @@ def test_weak_bootstrap_password_is_ignored(tmp_path) -> None:  # type: ignore[n
         assert (
             c.post("/api/admin/login", json={"username": "ops", "password": "short"}, headers=CSRF).status_code == 401
         )
+
+
+def test_production_makes_and_keeps_its_own_link_key(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """No ENTRY_LINK_SECRET and no PostgreSQL: the container still starts (SQLite fallback), makes its own key,
+    refuses unsigned links, and keeps the same key across restarts."""
+    settings = make_settings(tmp_path, environment="production", entry_link_secret="")
+    if not settings.database_url.startswith("sqlite"):
+        settings = make_settings(
+            tmp_path / "pg", environment="production", entry_link_secret="", database_url=settings.database_url
+        )
+    with TestClient(create_app(settings), base_url="https://tutor.example") as c:
+        ready = c.get("/api/ready").json()
+        assert ready["signed_links"] == "generated"
+        assert ready["database_fallback"] is settings.is_sqlite
+        r = c.get("/in", params={"uid": "t-1", "name": "Priya"}, follow_redirects=False)
+        assert r.status_code == 403 and "set-cookie" not in r.headers
+        key = c.app.state.ai_tutor.link_secret  # type: ignore[attr-defined]
+        assert len(key) >= 32
+    with TestClient(create_app(settings), base_url="https://tutor.example") as c:  # a restart
+        assert c.app.state.ai_tutor.link_secret == key  # type: ignore[attr-defined]
+        r = c.get(signed_entry_url("https://tutor.example", key, "t-1", "Priya", None), follow_redirects=False)
+        assert r.status_code == 303 and "ai_tutor_session=" in r.headers["set-cookie"]
+
+
+def test_admin_can_reveal_the_link_key(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = make_settings(
+        tmp_path,
+        entry_link_secret=LINK_SECRET,
+        admin_bootstrap_username="ops",
+        admin_bootstrap_password=ADMIN_PASSWORD,
+    )
+    with TestClient(create_app(settings)) as c:
+        assert c.get("/api/admin/link-secret").status_code == 401
+        r = c.post("/api/admin/login", json={"username": "ops", "password": ADMIN_PASSWORD}, headers=CSRF)
+        assert r.status_code == 200
+        assert c.get("/api/admin/link-secret").json() == {"source": "env", "secret": None}
+        body = c.post("/api/admin/link-secret/reveal", headers=CSRF).json()
+        assert body == {"source": "env", "secret": LINK_SECRET}
+        audit = c.get("/api/admin/audit").json()["items"]
+        assert any(a["action"] == "link_secret.revealed" for a in audit)

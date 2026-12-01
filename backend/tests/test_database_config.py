@@ -1,4 +1,4 @@
-"""Production runs on PostgreSQL only; host-style URLs are accepted."""
+"""Production prefers PostgreSQL but falls back to SQLite; host-style URLs are accepted."""
 
 from __future__ import annotations
 
@@ -15,13 +15,13 @@ def make(**kw: object) -> Settings:
     return Settings(_env_file=None, **kw)  # type: ignore[arg-type,call-arg]
 
 
-def test_production_refuses_sqlite() -> None:
-    with pytest.raises(ValidationError, match="Production needs PostgreSQL"):
-        make(environment="production", database_url="sqlite+aiosqlite:///x.db")
-    with pytest.raises(ValidationError, match="Production needs PostgreSQL"):
-        make(environment="production")  # the SQLite default
-    # Development and tests may use SQLite.
-    assert make(environment="development", database_url="sqlite+aiosqlite:///x.db").is_sqlite
+def test_production_falls_back_to_sqlite_without_postgres() -> None:
+    s = make(environment="production")  # no DATABASE_URL: the SQLite default
+    assert s.is_sqlite and s.sqlite_fallback
+    s = make(environment="production", database_url="  ")  # DATABASE_URL= from an unresolved host reference
+    assert s.is_sqlite and s.sqlite_fallback
+    assert not make(environment="production", database_url="postgres://u:p@db/tutor").sqlite_fallback
+    assert not make(environment="development").sqlite_fallback
 
 
 def test_host_style_postgres_urls_use_asyncpg() -> None:
@@ -33,12 +33,18 @@ def test_host_style_postgres_urls_use_asyncpg() -> None:
     assert s.database_url == "postgresql+asyncpg://u:p@db:5432/tutor"
 
 
-def test_production_needs_a_link_secret() -> None:
+def test_link_secret_is_optional_but_must_be_long() -> None:
     url = "postgresql+asyncpg://u:p@db:5432/tutor"
-    with pytest.raises(ValidationError, match="ENTRY_LINK_SECRET"):
-        make(environment="production", database_url=url, entry_link_secret="")
-    with pytest.raises(ValidationError, match="ENTRY_LINK_SECRET"):
-        make(environment="production", database_url=url, entry_link_secret="too-short")
-    # A closed demo can opt out explicitly; development never needs one.
-    assert make(environment="production", database_url=url, entry_link_secret="", allow_unsigned_entry=True)
+    # Empty is fine everywhere: production makes its own key at startup (tests/test_entry_and_security.py).
+    assert make(environment="production", database_url=url, entry_link_secret="")
     assert make(environment="development", entry_link_secret="")
+    with pytest.raises(ValidationError, match="ENTRY_LINK_SECRET is too short"):
+        make(environment="production", database_url=url, entry_link_secret="too-short")
+
+
+def test_origin_lists_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compose passes EMBED_ORIGINS= when it isn't set: that must mean "none", not a crash."""
+    monkeypatch.setenv("EMBED_ORIGINS", "")
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://a.example, https://b.example")
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert s.embed_origins == [] and s.allowed_origins == ["https://a.example", "https://b.example"]

@@ -22,12 +22,14 @@ Make a fresh link each time she taps ELSA. A link works for **5 minutes**
 
 ## 2. The signature
 
-Both sides share one secret, `ENTRY_LINK_SECRET`: 32 or more random characters, kept on the
-Buddy's World **server** (never inside the Android app, where it could be extracted).
+Both sides share one secret key, kept on the Buddy's World **server** (never inside the Android app,
+where it could be extracted). ELSA's operator either sets `ENTRY_LINK_SECRET` (32+ random
+characters) or lets the deployment make its own key on first start. Either way, copy it from the
+admin console (Settings → Buddy's World link key) or `python -m ai_tutor link-secret`.
 
 ```
 message = uid + "\n" + name + "\n" + (centre or "") + "\n" + ts      (UTF-8, the raw values, before URL-encoding)
-sig     = lowercase hex of HMAC-SHA256(key = ENTRY_LINK_SECRET, data = message)
+sig     = lowercase hex of HMAC-SHA256(key = the shared key, data = message)
 ```
 
 Then URL-encode each parameter value as usual.

@@ -32,6 +32,9 @@ class AppState:
     story_coach: StoryCoach
     listener: Listener | None = None
     limits: dict[str, RateLimiter] = field(default_factory=dict)
+    # Signs /in links: ENTRY_LINK_SECRET, or the key this deployment generated (set at startup).
+    link_secret: str = ""
+    link_secret_source: str = "none"  # noqa: S105 - a label, not a secret
 
 
 def state(request: Request) -> AppState:

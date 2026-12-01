@@ -14,10 +14,11 @@ import { Snowflake } from '@/components/ui/Snowflake';
 import { Pill } from '@/components/ui/Pill';
 import { SegmentedProgress, type SegmentState } from '@/components/ui/Progress';
 import { MomentGlyph } from './MomentGlyph';
-import { ProgrammePath } from './ProgrammePath';
-import { buildLectures, type Lecture } from './path';
+import { MomentList } from './MomentList';
+import { buildMomentRows, leftOff, programmeMoments, resumeLabel } from './path';
+import { Face } from '@/features/conversation/Portrait';
 
-/** Home tab: her lectures so far, anything ELSA suggests, and the lecture path (02 / 14). */
+/** Home tab: her moments so far, where she left off, anything ELSA suggests, and the moments list. */
 export default function JourneyPage() {
   const home = useHome();
   const progress = useProgress();
@@ -42,29 +43,36 @@ export default function JourneyPage() {
   );
 }
 
-/** One segment per lecture: done, the one she is on, or still to come. */
-function lectureSegments(lectures: Lecture[]): SegmentState[] {
-  return lectures.map((l) => (l.state === 'done' ? 'done' : l.state === 'active' ? 'current' : 'idle'));
-}
-
 function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] }) {
   const p = home.programme;
-  const lectures = buildLectures(moments);
-  const done = lectures.filter((l) => l.state === 'done').length;
-  const countLabel = t.lecture.doneCount(done, lectures.length);
-  // The lecture she is on is opened up on the path below, so a "Today" card for it would only
-  // repeat it. Keep the card for anything else ELSA suggests (say, her hardest moment first).
-  const active = lectures.find((l) => l.state === 'active');
-  const suggestion = home.recommended && home.recommended.momentId !== active?.moment.id ? home.recommended : null;
+  const list = programmeMoments(moments);
+  const rows = buildMomentRows(moments);
+  const done = rows.filter((r) => r.state === 'done').length;
+  const countLabel = t.moments.doneCount(done, list.length);
+  const resume = leftOff(moments);
+  // "Where you left off" already continues the run she left; a "Today" card for it would repeat it.
+  const current = rows.find((r) => r.state === 'current')?.moment.id;
+  const suggestion =
+    home.recommended && home.recommended.momentId !== resume?.id && home.recommended.momentId !== current && home.recommended.reason !== 'continue' ? home.recommended : null;
+  const segments: SegmentState[] = rows.map((r) => (r.state === 'done' ? 'done' : 'idle'));
 
   return (
     <>
-      <HeroCard aria-labelledby="home-greeting" className="mx-5 mt-4 px-[18px] pt-4 pb-4">
+      <HeroCard aria-labelledby="home-greeting" className="mx-5 mt-4 px-5 pt-4 pb-4">
         <div className="flex items-start justify-between gap-3">
-          <h2 id="home-greeting" className="text-[19px] leading-7 font-bold">
+          <h2 id="home-greeting" className="text-[24px] leading-8 font-bold">
             {t.journey.greeting(home.learner.firstName)}
           </h2>
-          <span className="mt-0.5 flex shrink-0 items-center gap-1.5">
+          <Link viewTransition to="/progress" className="mt-1 inline-flex shrink-0 items-center gap-0.5 rounded-full text-[15px] font-bold text-action hover:underline">
+            {t.journey.seeProgress}
+            <ChevronRightIcon size={16} />
+          </Link>
+        </div>
+        <p className="mt-0.5 text-[15px] leading-[21px] text-ink-2">{t.journey.intro}</p>
+        <SegmentedProgress className="mt-4" segments={segments} label={countLabel} />
+        <div className="mt-2.5 flex items-center justify-between gap-2">
+          <p className="text-[16px] leading-6 font-bold text-ink">{countLabel}</p>
+          <span className="flex shrink-0 items-center gap-1.5">
             {home.streak.days > 0 && (
               <Pill tone="gold" className="text-[13px]">
                 <FlameIcon size={14} />
@@ -80,19 +88,13 @@ function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] 
             </Link>
           </span>
         </div>
-        <SegmentedProgress className="mt-3" segments={lectureSegments(lectures)} label={countLabel} />
-        <p className="mt-2 text-[14px] leading-5 font-bold text-ink">{countLabel}</p>
-        <div className="mt-3.5 flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-sage">
-            <LockIcon size={15} />
-            {t.journey.privacy}
-          </p>
-          <ButtonLink to="/progress" size="sm" className="h-9 shrink-0 gap-1 px-3 text-[14px]">
-            {t.journey.seeProgress}
-            <ChevronRightIcon size={15} />
-          </ButtonLink>
-        </div>
+        <p className="mt-2 flex items-center gap-1.5 text-[14px] font-semibold text-ink">
+          <LockIcon size={15} />
+          {t.journey.privacy}
+        </p>
       </HeroCard>
+
+      {resume && <LeftOffCard moment={resume} />}
 
       <div className="mx-5 mt-3 space-y-3">
         {!home.baselineDone && (
@@ -165,10 +167,32 @@ function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] 
         )
       )}
 
-      <h2 className="mx-5 mt-6 text-[18px] font-extrabold">{t.lecture.heading}</h2>
-      <ProgrammePath moments={moments} />
+      <h2 className="mx-5 mt-6 text-[20px] font-bold">{t.moments.heading}</h2>
+      <MomentList moments={moments} />
 
     </>
+  );
+}
+
+/** "Where you left off": the run she left part-way, one tap from carrying on. */
+function LeftOffCard({ moment }: { moment: MomentProgress }) {
+  const who = moment.characterName ?? '';
+  return (
+    <section aria-labelledby="left-off" className="mx-5 mt-3 flex items-center gap-3 rounded-card border-2 border-action bg-surface px-3.5 py-3">
+      {who ? (
+        <Face character={{ name: who, role: 'Parent', initials: who.slice(0, 2).toUpperCase(), posterUrl: null }} className="size-14 shrink-0 overflow-hidden rounded-xl" />
+      ) : (
+        <MomentGlyph icon={moment.icon} size={52} />
+      )}
+      <div className="min-w-0 flex-1">
+        <p id="left-off" className="text-[12.5px] font-bold tracking-wide text-action uppercase">{t.moments.leftOff}</p>
+        <p className="text-[17px] leading-6 font-bold break-words">{moment.title}</p>
+        <p className="text-[14px] leading-5 text-ink-2">{resumeLabel(moment)}</p>
+      </div>
+      <ButtonLink to={`/moments/${moment.id}`} size="md" className="shrink-0 px-5" aria-label={t.moments.continueA11y(moment.title)}>
+        {t.moments.continue}
+      </ButtonLink>
+    </section>
   );
 }
 

@@ -35,6 +35,8 @@
   --color-danger-ink: #c02626; /* text and outlines */
   --color-danger-wash: #fde8e8;
   --color-bubble-line: #b9d6ee;
+  --color-slip: #b3205a; /* grammar slips, category badges, fix chips */
+  --color-me: #e8edff; /* her chat bubbles */
   --color-skin: #f1d6c3;
   --color-skin-ink: #6b4a35;
 
@@ -141,6 +143,8 @@
   --color-danger-ink: #ff8f8f;
   --color-danger-wash: #3a1616;
   --color-bubble-line: #2f4a66;
+  --color-slip: #ff86ad;
+  --color-me: #1e2a4a;
   --color-skin: #e6c3aa;
   --shadow-card: 0 6px 24px rgb(0 0 0 / 0.35);
   --shadow-soft: 0 2px 10px rgb(0 0 0 / 0.4);

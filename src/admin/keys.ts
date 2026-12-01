@@ -9,4 +9,5 @@ export const adminKeys = {
   audit: (p: object) => ['admin', 'audit', p] as const,
   admins: ['admin', 'admins'] as const,
   nudges: ['admin', 'nudges'] as const,
+  linkSecret: ['admin', 'link-secret'] as const,
 };

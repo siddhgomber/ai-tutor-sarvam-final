@@ -1,20 +1,21 @@
-import { memo, useEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { changeAnchor, closestSentence, closestSpan, condenseDiff, diffWords } from '@/lib/wordDiff';
 import { groupSlips, slipsOf, type SlipView } from '@/lib/slips';
 import type { Character, GrammarFix, Reply } from '@/types/tutor';
-import { CheckIcon, StarIcon } from '@/components/ui/Icons';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, RetryIcon, SpeakerIcon } from '@/components/ui/Icons';
 import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { Face } from './Portrait';
+import { useSpeech } from '@/lib/speech';
 
 /** The slip inside her words: red, wavy-underlined, on a soft red wash (the colour isn't the only cue). */
-const SLIP = 'rounded-[4px] bg-danger-wash px-0.5 text-danger-ink underline decoration-wavy decoration-[1.5px] underline-offset-[4px]';
+const SLIP = 'bg-transparent font-bold text-slip underline decoration-slip/50 decoration-dotted decoration-[1.5px] underline-offset-[5px]';
 /** A mistake in a "You said" line: underlined (wavy, red), never struck out. */
-const UNDERLINE = 'text-danger-ink underline decoration-danger-ink decoration-wavy decoration-[1.5px] underline-offset-[4px]';
+const UNDERLINE = 'font-semibold text-slip underline decoration-slip/50 decoration-dotted decoration-[1.5px] underline-offset-[5px]';
 /** What she fixed since her last try: a green highlight, bold (and named for screen readers). */
-const IMPROVED = 'rounded-[4px] bg-ok-bg px-0.5 font-bold text-ok ring-1 ring-ok-dot/50';
+const IMPROVED = 'bg-transparent font-bold text-ok';
 
 /** Where `word` first appears in `text` as a whole word (case-insensitive), or -1. */
 function findWord(text: string, word: string): number {
@@ -153,7 +154,7 @@ export function SlipList({
 export function CategoryBadge({ category, className }: { category: string | null | undefined; className?: string }) {
   const label = t.conversation.categories[category ?? 'grammar'] ?? t.conversation.categories.grammar;
   return (
-    <span className={cn('inline-flex items-center rounded-[5px] bg-[#c8285e] px-2 py-0.5 text-[11px] font-extrabold tracking-[0.05em] text-white uppercase', className)}>
+    <span className={cn('inline-flex items-center rounded-[6px] bg-[#c8285e] px-2 py-0.5 text-[11.5px] font-bold tracking-[0.04em] text-white uppercase', className)}>
       {label}
     </span>
   );
@@ -169,6 +170,7 @@ export function SaidTry({
   tip,
   compact = false,
   condensed = false,
+  showSaid = true,
 }: {
   transcript: string;
   fix: GrammarFix;
@@ -176,6 +178,8 @@ export function SaidTry({
   compact?: boolean;
   /** In a list of several fixes: show just a few words around each change (the full line is spoken). */
   condensed?: boolean;
+  /** False: just "Try" (her words are right above, with the slip marked). */
+  showSaid?: boolean;
 }) {
   const said = closestSpan(closestSentence(transcript, fix.better), fix.better);
   const diff = diffWords(said, fix.better);
@@ -203,6 +207,7 @@ export function SaidTry({
   }
   return (
     <div className={cn('flex flex-col', compact ? 'gap-1' : 'gap-1.5')}>
+      {showSaid && (
       <p className={cn('leading-snug text-ink-2', compact ? 'text-[13.5px]' : 'text-[14.5px]')}>
         <span className="mr-1.5 text-[11.5px] font-extrabold tracking-wide text-ink-2 uppercase">{t.conversation.youSaidLabel}</span>{' '}
         {diff.said.map((part, i) =>
@@ -217,11 +222,12 @@ export function SaidTry({
           ),
         )}
       </p>
-      <p className={cn('leading-snug font-bold text-ink', compact ? 'text-[15px]' : 'text-[17px]')}>
+      )}
+      <p className={cn('leading-snug font-bold text-ink', compact ? 'text-[15px]' : 'text-[19px]')}>
         <span className="mr-1.5 text-[11.5px] font-extrabold tracking-wide text-action uppercase">{t.conversation.tryLabel}</span>{' '}
         {diff.better.map((part, i) =>
           part.changed ? (
-            <ins key={i} className="rounded-[4px] bg-ok-bg px-0.5 text-ok no-underline">
+            <ins key={i} className="px-0.5 text-ok no-underline">
               {part.text}
             </ins>
           ) : (
@@ -239,14 +245,10 @@ export function SaidTry({
 }
 
 function ParentAvatar({ character }: { character: Character }) {
-  return (
-    <div className="flex w-[44px] shrink-0 flex-col items-center gap-0.5 self-end pb-0.5" aria-hidden="true">
-      <Face character={character} className="size-9 overflow-hidden rounded-full border-2 border-surface shadow-soft" />
-      <span className="text-[10.5px] font-semibold text-ink-2">{character.role || t.conversation.parent}</span>
-    </div>
-  );
+  return <Face character={character} className="mt-[22px] size-10 shrink-0 overflow-hidden rounded-[10px]" />;
 }
 
+/** The parent's line: her name, a little face, the words, and a speaker to hear it again. */
 export const ParentBubble = memo(function ParentBubble({
   character,
   text,
@@ -259,99 +261,173 @@ export const ParentBubble = memo(function ParentBubble({
   showSpeaker?: boolean;
 }) {
   return (
-    <li className="flex animate-rise items-end gap-1.5 pr-10">
+    <li className="flex animate-rise items-start gap-2.5 pr-2">
       <ParentAvatar character={character} />
-      <div className="flex min-w-0 flex-1 items-start gap-2 rounded-[22px] rounded-bl-md bg-aqua py-2.5 pr-2.5 pl-3.5">
-        <p className="flex-1 text-[15.5px] leading-[23px]">
-          <span className="sr-only">{character.name}: </span>
-          {text}
+      <div className="min-w-0 flex-1">
+        <p className="mb-1 text-[13px] leading-[18px] font-semibold text-ink-2" aria-hidden="true">
+          {character.name}
         </p>
-        {showSpeaker && <SpeakerButton text={text} speechId={speechId} size="sm" className="mt-0.5" />}
+        <div className="flex items-start gap-2 rounded-[14px] border border-bubble-line bg-aqua py-3 pr-3 pl-4">
+          <p className="flex-1 text-[17px] leading-[25px]">
+            <span className="sr-only">{character.name}: </span>
+            {text}
+          </p>
+          {showSpeaker && <SpeakerButton text={text} speechId={speechId} size="sm" className="mt-0.5" />}
+        </div>
       </div>
     </li>
   );
 });
 
-/** Her side of the chat: what she said (slip marked), then the correction or "Well said!" under it. */
+/** Her words in a soft blue bubble, each slip in bold red. */
+function MyWords({ reply }: { reply: Reply }) {
+  const slips = slipsOf(reply.feedback);
+  return (
+    <div className="max-w-full rounded-[18px] bg-me px-4 py-3">
+      <p className="text-[17px] leading-[25px]">
+        <span className="sr-only">{t.conversation.you}: </span>
+        <HighlightedText text={reply.transcript} phrases={slips.map((s) => s.wrong)} improved={reply.improved ?? []} />
+      </p>
+    </div>
+  );
+}
+
+/** The fix(es) for one reply, as in the transcript: "1 fix · Tense", Try, Tip. */
+export function FixCard({ reply, onClose, id }: { reply: Reply; onClose?: () => void; id?: string }) {
+  const slips = slipsOf(reply.feedback);
+  const only = slips.length === 1 ? slips[0] : undefined;
+  return (
+    <div id={id} className="w-full rounded-[18px] border-2 border-slip/30 bg-surface px-4 pt-3 pb-3.5">
+      <div className="flex items-center gap-2">
+        <p className="text-[16px] font-bold">{slips.length === 1 ? '1 fix' : t.conversation.slipCount(slips.length)}</p>
+        {only && <CategoryBadge category={only.category} />}
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label={t.conversation.dismiss} className="-mr-1.5 ml-auto inline-flex size-9 items-center justify-center rounded-full text-ink-2 hover:bg-mist">
+            <ChevronUpIcon size={18} />
+          </button>
+        )}
+      </div>
+      <div className="mt-1.5">
+        {only ? (
+          <SaidTry transcript={reply.transcript} fix={only} tip={only.tip} compact showSaid={false} />
+        ) : (
+          <SlipList transcript={reply.transcript} slips={slips} corrected={reply.feedback.corrected} compact />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Her side of the chat: her words (slips in red), then under it either "Well said", a folded
+ * "1 fix · Tense" she can open, or (for the reply she just gave) "Not what I said? Say it again".
+ */
 export const UserBubble = memo(function UserBubble({
   reply,
   showCorrection = true,
-  children,
+  onSayAgain,
+  defaultOpen = false,
 }: {
   reply: Reply;
   /** False: her words only (the live card is showing the verdict, or the first chat, which is never marked). */
   showCorrection?: boolean;
-  children?: ReactNode;
+  /** The reply she just gave: offer to say it again if ELSA heard it wrong. */
+  onSayAgain?: () => void;
+  defaultOpen?: boolean;
 }) {
   const slips = slipsOf(reply.feedback);
+  const [open, setOpen] = useState(defaultOpen);
+  const fixId = useId();
+  const first = slips[0];
+  const label = slips.length === 1 && first ? (t.conversation.categories[first.category ?? 'grammar'] ?? t.conversation.categories.grammar ?? '') : t.conversation.tapToSee;
   return (
-    <li className="flex animate-rise flex-col items-end gap-1.5 pl-10">
-      <div className="max-w-full rounded-[22px] rounded-br-md border-2 border-action bg-surface px-3.5 py-2.5">
-        <p className="text-[15.5px] leading-[23px]">
-          <span className="sr-only">{t.conversation.you}: </span>
-          <HighlightedText text={reply.transcript} phrases={slips.map((s) => s.wrong)} improved={reply.improved ?? []} />
-        </p>
-      </div>
+    <li className="flex animate-rise flex-col items-end gap-1.5 pl-12">
+      <MyWords reply={reply} />
+      {onSayAgain && (
+        <button type="button" onClick={onSayAgain} className="inline-flex items-center gap-1.5 rounded-full px-1 text-[14px] font-semibold text-action hover:underline">
+          <PencilIcon size={14} />
+          {t.conversation.notWhatISaid}
+        </button>
+      )}
       {showCorrection && <YouFixed words={reply.improved ?? []} className="pr-1" />}
       {!showCorrection ? null : slips.length ? (
-        <div className="w-full rounded-[18px] border-2 border-action/70 bg-surface px-3.5 py-2.5">
-          {slips.length === 1 ? <CategoryBadge category={slips[0]?.category} /> : <p className="text-[13px] font-extrabold text-action">{t.conversation.slipCount(slips.length)}</p>}
-          <div className="mt-1.5">
-            <SlipList transcript={reply.transcript} slips={slips} corrected={reply.feedback.corrected} compact />
-          </div>
-          {children}
-        </div>
+        open ? (
+          <FixCard reply={reply} id={fixId} onClose={() => setOpen(false)} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-expanded={false}
+            aria-controls={fixId}
+            className="inline-flex items-center gap-1.5 rounded-full bg-danger-wash px-3 py-1 text-[13.5px] font-bold text-slip hover:brightness-95"
+          >
+            <PencilIcon size={13} />
+            {t.conversation.fixChip(slips.length, slips.length === 1 ? label.toUpperCase() : t.conversation.tapToSee)}
+            <ChevronDownIcon size={15} />
+          </button>
+        )
       ) : (
-        <p className="flex items-center gap-1.5 pr-1 text-[13.5px] font-bold text-ok">
+        <p className="flex items-center gap-1.5 pr-1 text-[14.5px] font-bold text-ok">
           <CheckIcon size={15} strokeWidth={3} />
-          {t.conversation.wellSaid}
+          {t.conversation.wellSaid.replace('!', '')}
         </p>
       )}
     </li>
   );
 });
 
-/** While she speaks: Gemini's live transcript of her words, growing as she talks. */
+/** While she speaks: Gemini's live transcript of her words, growing as she talks, with a cursor. */
 export function LiveBubble({ text, active }: { text: string; active: boolean }) {
   return (
-    <li className="flex flex-col items-end pl-10">
-      <div className="max-w-full rounded-[22px] rounded-br-md border-2 border-dashed border-action/60 bg-surface px-3.5 py-2.5">
-        <p className="text-[15.5px] leading-[23px] text-ink">
+    <li className="flex flex-col items-end pl-12">
+      <div className="max-w-full rounded-[18px] bg-me px-4 py-3">
+        <p className="text-[17px] leading-[25px] text-ink">
           <span className="sr-only">{t.conversation.liveYou}: </span>
           {text}
-          {active && (
-            <span className="ml-1 inline-flex translate-y-[-2px] gap-1 align-middle" aria-label={text ? undefined : t.conversation.listeningDots}>
-              {[0, 1, 2].map((i) => (
-                <span key={i} className="size-1.5 animate-bounce rounded-full bg-action" style={{ animationDelay: `${i * 140}ms` }} />
-              ))}
-            </span>
-          )}
+          {active && <span className="ml-0.5 inline-block h-[19px] w-[2px] translate-y-[3px] animate-pulse rounded bg-action" aria-hidden="true" />}
+          {active && !text && <span className="sr-only">{t.conversation.listeningDots}</span>}
         </p>
       </div>
     </li>
   );
 }
 
-/** The live correction card that floats above the controls, then docks into the chat. */
+function OutlinePill({ onClick, icon, children, disabled }: { onClick: () => void; icon: ReactNode; children: ReactNode; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-action bg-surface px-4 text-[16px] font-bold text-action hover:bg-sky/50 disabled:opacity-50"
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+/**
+ * The verdict on the reply she just gave, under her words: a grammar fix (what she did well, then
+ * "Try" with the new words in green, a tip, Say it again / Listen) or "Well said!".
+ */
 export const CorrectionCard = memo(function CorrectionCard({
   reply,
   momentId,
-  seconds,
-  onDismiss,
   onRetry,
+  onListen,
 }: {
   reply: Reply;
   momentId?: string;
-  /** Countdown before it docks into the chat; null = stays until dismissed. */
-  seconds: number | null;
-  onDismiss: () => void;
   onRetry: () => void;
+  /** Plays the better sentence (defaults to the speaker store). */
+  onListen?: () => void;
 }) {
   const { fix, positives, corrected } = reply.feedback;
   const slips = slipsOf(reply.feedback);
   const many = slips.length > 1;
+  const only = slips[0];
   // Keyboard and screen-reader users land on the feedback they just asked for (only when focus
-  // would otherwise be lost: the reply box or button that sent it has just gone).
+  // would otherwise be lost: the button that sent it has just gone).
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (document.activeElement === document.body || document.activeElement === null) card.current?.focus({ preventScroll: true });
@@ -362,88 +438,76 @@ export const CorrectionCard = memo(function CorrectionCard({
       <SaveLineButton text={text} momentId={momentId} size="sm" />
     </span>
   );
-  return (
-    <section
-      ref={card}
-      tabIndex={-1}
-      aria-label={fix ? t.conversation.grammarFix : t.conversation.wellSaidTitle}
-      className={cn('relative animate-rise overflow-hidden rounded-[22px] border-2 bg-surface px-4 pt-3 pb-3.5 shadow-card', fix ? 'border-action' : 'border-ok-dot/60')}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          {fix ? (
-            <>
-              <h2 className="text-[14px] font-extrabold text-action">{many ? t.conversation.grammarFixes(slips.length) : t.conversation.grammarFix}</h2>
-              {!many && <CategoryBadge category={slips[0]?.category} />}
-            </>
-          ) : (
-            <div className="flex items-center gap-3">
-              <span className="flex size-12 shrink-0 animate-pop items-center justify-center rounded-full bg-ok-bg text-ok" aria-hidden="true">
-                <StarIcon size={26} strokeWidth={2.4} />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-[19px] leading-6 font-extrabold text-ok">{t.conversation.wellSaidTitle}</h2>
-                <p className="text-[13.5px] leading-[19px] text-ink-2">{t.conversation.wellSaidSub}</p>
-              </div>
-            </div>
-          )}
+  const ticks = (
+    <ul className="space-y-1">
+      {positives.map((p) => (
+        <li key={p} className="flex items-start gap-2 text-[15px] leading-5 font-semibold text-ok">
+          <CheckIcon size={15} strokeWidth={3} className="mt-0.5 shrink-0" />
+          {p}
+        </li>
+      ))}
+    </ul>
+  );
+
+  if (!fix) {
+    return (
+      <section ref={card} tabIndex={-1} aria-label={t.conversation.wellSaidTitle} className="animate-rise rounded-[22px] border-2 border-ok-dot/40 bg-surface px-4 pt-3.5 pb-4">
+        <div className="flex items-center gap-3">
+          <span className="flex size-12 shrink-0 animate-pop items-center justify-center rounded-full bg-ok-bg text-ok" aria-hidden="true">
+            <CheckIcon size={26} strokeWidth={3} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[22px] leading-7 font-bold text-ok">{t.conversation.wellSaidTitle}</h2>
+            <p className="text-[14.5px] leading-5 text-ink-2">{t.conversation.noFixesNeeded}</p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label={t.conversation.dismiss}
-          className="-mr-2 inline-flex size-10 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-mist"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-          </svg>
-        </button>
+        <YouFixed words={reply.improved ?? []} className="mt-2" />
+        {positives.length > 0 && <div className="mt-2.5">{ticks}</div>}
+        <div className="mt-3.5">
+          <OutlinePill onClick={onRetry} icon={<RetryIcon size={18} />}>
+            {t.conversation.sayItAgain}
+          </OutlinePill>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section ref={card} tabIndex={-1} aria-label={t.conversation.grammarFix} className="animate-rise rounded-[22px] border-2 border-slip/30 bg-surface px-4 pt-3.5 pb-4">
+      <div className="flex items-center gap-2">
+        <h2 className="text-[18px] font-bold">{many ? t.conversation.grammarFixes(slips.length) : t.conversation.grammarFix}</h2>
+        {!many && <CategoryBadge category={only?.category} />}
       </div>
-
-      <YouFixed words={reply.improved ?? []} className="mt-1" />
-      <ul className="mt-1 space-y-1">
-        {positives.map((p) => (
-          <li key={p} className="flex items-center gap-2 text-[14px] font-bold text-ok">
-            <CheckIcon size={14} strokeWidth={3} className="shrink-0" />
-            {p}
-          </li>
-        ))}
-      </ul>
-
-      {fix && (
-        <>
-          <div className={cn('mt-2.5 rounded-[16px] bg-mist px-3 py-2.5', many && 'max-h-[42vh] overflow-y-auto overscroll-contain')} tabIndex={many ? 0 : undefined} aria-label={many ? t.conversation.slipCount(slips.length) : undefined} role={many ? 'group' : undefined}>
-            <SlipList transcript={reply.transcript} slips={slips} corrected={corrected} actions={many ? lineActions : undefined} />
-          </div>
-          <div className="mt-2.5 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onRetry}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border-2 border-action bg-surface px-4 text-[15px] font-bold text-action hover:bg-sky/50"
-            >
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {t.conversation.sayItAgain}
-            </button>
-            {!many && (
-              <span className="ml-auto flex gap-1.5">
-                <SpeakerButton text={fix.better} speechId={`fix:${reply.turnId}:${reply.attempt}`} />
-                <SaveLineButton text={fix.better} momentId={momentId} />
-              </span>
-            )}
-          </div>
-        </>
-      )}
-
-      {seconds !== null && (
-        <span
-          key={`${reply.turnId}:${reply.attempt}`}
-          className="fix-countdown absolute inset-x-0 bottom-0 h-[3px] origin-left bg-action/70"
-          style={{ animationDuration: `${seconds}s` }}
-          aria-hidden="true"
-        />
-      )}
+      <YouFixed words={reply.improved ?? []} className="mt-1.5" />
+      {positives.length > 0 && <div className="mt-1.5">{ticks}</div>}
+      <div className={cn('mt-2.5', many && 'max-h-[40vh] overflow-y-auto overscroll-contain')} tabIndex={many ? 0 : undefined} role={many ? 'group' : undefined} aria-label={many ? t.conversation.slipCount(slips.length) : undefined}>
+        {many ? (
+          <SlipList transcript={reply.transcript} slips={slips} corrected={corrected} actions={lineActions} />
+        ) : (
+          only && <SaidTry transcript={reply.transcript} fix={only} tip={only.tip} showSaid={false} />
+        )}
+      </div>
+      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
+        <OutlinePill onClick={onRetry} icon={<RetryIcon size={18} />}>
+          {t.conversation.sayItAgain}
+        </OutlinePill>
+        {!many && (
+          <>
+            <ListenPill text={fix.better} speechId={`fix:${reply.turnId}:${reply.attempt}`} onListen={onListen} />
+            <SaveLineButton text={fix.better} momentId={momentId} className="ml-auto" />
+          </>
+        )}
+      </div>
     </section>
   );
 });
+
+/** "Listen" as a labelled pill (the speaker store plays Gemini's voice, else the browser's). */
+export function ListenPill({ text, speechId, onListen }: { text: string; speechId: string; onListen?: () => void }) {
+  const speak = useSpeech((s) => s.speak);
+  return (
+    <OutlinePill onClick={onListen ?? (() => speak(text, speechId))} icon={<SpeakerIcon size={18} />}>
+      {t.conversation.listenLabel}
+    </OutlinePill>
+  );
+}

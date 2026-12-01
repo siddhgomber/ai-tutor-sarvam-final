@@ -27,7 +27,7 @@ def test_progress_starts_with_week_one_and_anytime_open(learner: TestClient) -> 
         "pickup-update": ("programme", 1, "available"),
         "parent-meeting": ("programme", 2, "locked"),
         "upset-parent": ("programme", 3, "locked"),
-        "admission-tour": ("anytime", None, "available"),
+        "admission-tour": ("programme", 3, "locked"),
         "phone-call": ("anytime", None, "available"),
         "small-incident": ("anytime", None, "available"),
         "celebration-day": ("anytime", None, "available"),
@@ -112,6 +112,9 @@ def test_completion_unlocks_and_summarises(learner: TestClient) -> None:
     assert [p["fix"]["better"] for p in summary["practise"]] == MG_FIXES
     assert all(p["category"] for p in summary["practise"])  # every fix says what kind of slip it was
     assert all(p["tip"] for p in summary["practise"])
+    # "3 of 6 responses correct · first attempt", and what went well (her first positives, no repeats).
+    assert (summary["attempt"], summary["correct"], summary["total"], summary["previousCorrect"]) == (1, 3, 6, None)
+    assert 1 <= len(summary["wentWell"]) <= 2 and len(set(summary["wentWell"])) == len(summary["wentWell"])
     progress = {m["id"]: m for m in learner.get("/api/tutor/progress").json()["moments"]}
     assert progress["morning-greeting"]["status"] == "done"
     assert progress["morning-greeting"]["firstTry"] == [False, False, True, False, True, True]
@@ -134,6 +137,7 @@ def test_completion_unlocks_and_summarises(learner: TestClient) -> None:
     again = learner.get("/api/tutor/moments/morning-greeting/summary").json()
     assert again["firstCompletion"] is False and again["unlocked"] is None and again["previousPractiseCount"] == 3
     assert again["practise"] == []
+    assert (again["attempt"], again["correct"], again["previousCorrect"]) == (2, 6, 3)
     m = {x["id"]: x for x in learner.get("/api/tutor/progress").json()["moments"]}["morning-greeting"]
     assert m["timesPractised"] == 2 and m["latest"] == [True] * 6
 

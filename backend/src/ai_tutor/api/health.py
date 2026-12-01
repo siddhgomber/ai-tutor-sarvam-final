@@ -29,5 +29,7 @@ async def ready(request: Request, response: Response) -> dict[str, object]:
         "ok": True,
         "database": "ok",
         "database_kind": st.db.engine.dialect.name,  # "postgresql" in production
+        "database_fallback": st.settings.sqlite_fallback,  # True: no PostgreSQL configured, running on SQLite
+        "signed_links": st.link_secret_source,  # env | generated | none
         "evaluator": st.evaluator.name,
     }

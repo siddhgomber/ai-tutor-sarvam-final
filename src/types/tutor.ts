@@ -217,6 +217,13 @@ export const SummarySchema = z.object({
   snowflakes: z.optional(z.nullable(SnowflakesEarnedSchema)),
   /** Lines she got right after slipping on them: on another try, or since her last run. */
   improved: z.optional(z.array(ImprovedItemSchema)),
+  /** "3 of 5 responses correct · first attempt": first-try grammar on this run (and the one before). */
+  attempt: z._default(z.int().check(z.minimum(1)), 1),
+  correct: z._default(z.int().check(z.minimum(0)), 0),
+  total: z._default(z.int().check(z.minimum(0)), 0),
+  previousCorrect: z._default(z.nullable(z.int().check(z.minimum(0))), null),
+  /** What went well on this run: up to two things her replies did right. */
+  wentWell: z._default(z.array(z.string()), []),
 });
 export type Summary = z.infer<typeof SummarySchema>;
 

@@ -2,60 +2,56 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { useProgress } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
-import { useCamera, type CameraStatus } from '@/hooks/useCamera';
+import { ApiError } from '@/api/types';
 import type { Moment, Reply, Run } from '@/types/tutor';
 import type { RecorderStatus } from '@/hooks/useRecorder';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
-import {
-  ArrowRightIcon,
-  CameraIcon,
-  CameraOffIcon,
-  CaptionsIcon,
-  KeyboardIcon,
-  MicIcon,
-  PhoneDownIcon,
-  StopIcon,
-} from '@/components/ui/Icons';
+import { BottomSheet } from '@/components/ui/Controls';
+import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, StopIcon, WifiOffIcon } from '@/components/ui/Icons';
 import { Pill } from '@/components/ui/Pill';
 import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
 import { CorrectionCard, LiveBubble, ParentBubble, UserBubble } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
 import { sceneFor } from './portraitLook';
-import { lectureNumber } from '@/features/journey/path';
 import { useConversation, type ConversationPhase } from './useConversation';
 
-/** How long a correction floats before it docks into the chat (a "Well said!" goes sooner). */
-const FIX_SECONDS = 9;
-const PRAISE_SECONDS = 4;
+const isNetwork = (e: Error | null) => e instanceof ApiError && e.code === 'network';
+
+/** Online / offline, from the browser. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  return online;
+}
 
 /**
- * The role-play as a video call (the layout of the Live tutor's call screen): the parent on screen
- * with her own camera picture-in-picture, a live transcript of both sides, a correction card that
- * floats up with the slip clearly marked and then docks into the chat, and call controls.
+ * The role-play: the parent on screen with the scene and her line, "Your turn" with a few words to
+ * start from, one big mic. Her reply gets a grammar fix or "Well said!" right under her words, then
+ * Continue. "Show chat" swaps the picture for the whole conversation so far.
  */
 export default function ConversationPage() {
   const { momentId = '' } = useParams();
   const c = useConversation(momentId);
   const back = useBack('/');
-  const camera = useCamera();
-  const progress = useProgress();
-  const [captions, setCaptions] = useState(true);
-  const [docked, setDocked] = useState<string | null>(null);
-
-  const replyKey = c.reply ? `${c.reply.turnId}:${c.reply.attempt}` : null;
-  const cardOpen = c.phase === 'feedback' && Boolean(c.reply) && docked !== replyKey;
-  const seconds = c.reply?.feedback.fix ? FIX_SECONDS : PRAISE_SECONDS;
-  useEffect(() => {
-    if (!cardOpen || !replyKey) return;
-    const timer = setTimeout(() => setDocked(replyKey), seconds * 1000);
-    return () => clearTimeout(timer);
-  }, [cardOpen, replyKey, seconds]);
+  const online = useOnline();
+  const [chat, setChat] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [fullAnswer, setFullAnswer] = useState(false);
+  const turnId = c.turn?.id;
+  useEffect(() => setFullAnswer(false), [turnId]);
 
   if (c.isLoading || c.error || !c.moment || !c.run || !c.turn) {
     return (
@@ -69,110 +65,187 @@ export default function ConversationPage() {
   const { moment, run, turn, phase } = c;
   const total = run.turnIds.length;
   const position = run.turnIndex + 1;
-  const waiting = phase === 'turn' || phase === 'not-heard';
-  // Programme moments are lectures: "Lecture 1 · Response 2 of 5".
-  const lecture = lectureNumber(progress.data?.moments, moment.id);
-  const responseLabel = lecture ? t.lecture.responseOf(lecture, position, total) : t.conversation.responseOf(position, total);
+  const offline = !online || isNetwork(c.actionError);
+  const micOff = c.micStatus === 'denied';
+  const waiting = phase === 'turn' || phase === 'not-heard' || phase === 'requesting';
+  const responseLabel = t.conversation.responseOf(position, total);
+  const showStage = !chat && phase !== 'feedback';
+  const sayAgain = () => {
+    c.sayItAgain();
+    if (c.typing) requestTypingFocus();
+  };
+  const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
     <Screen className="h-dvh min-h-0">
-      <AppHeader title={moment.title} onBack={back} />
+      <AppHeader title={moment.title} onBack={askLeave} />
 
       <main className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-3 px-5">
-        <span className="shrink-0 text-[13.5px] font-bold text-ink-2" aria-hidden="true">
-          {responseLabel}
-        </span>
-        {c.quick && <Pill className="shrink-0 text-[12px]">{t.conversation.quick}</Pill>}
-        <ProgressBar value={position} max={total} label={responseLabel} className="flex-1 min-w-12" />
-        <CallTimer />
-      </div>
-
-        <div className="shrink-0">
-          <AvatarStage
-            character={moment.character}
-            line={turn.parentLine}
-            speaking={c.speakingParent}
-            compact={cardOpen ? 'feedback' : false}
-            videoUrl={turn.videoUrl}
-            scene={sceneFor(moment)}
-            mood={turn.mood}
-            thinking={phase === 'checking'}
-            onHearAgain={waiting ? c.hearAgain : undefined}
-            pip={<SelfView status={camera.status} stream={camera.stream} small={cardOpen} />}
-          />
+        <div className="shrink-0 px-5 pt-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[17px] font-bold text-ink" aria-hidden="true">
+              {responseLabel}
+            </span>
+            {c.quick && <Pill className="mr-auto shrink-0 text-[12px]">{t.conversation.quick}</Pill>}
+            <button
+              type="button"
+              onClick={() => setChat((v) => !v)}
+              aria-pressed={chat}
+              className={cn(
+                'inline-flex h-10 shrink-0 items-center gap-2 rounded-full border-2 border-action px-4 text-[16px] font-bold transition-colors',
+                chat ? 'bg-action text-on-action hover:bg-action-strong' : 'bg-surface text-action hover:bg-sky/50',
+              )}
+            >
+              <ChatsIcon size={18} />
+              {chat ? t.conversation.hideChat : t.conversation.showChat}
+            </button>
+          </div>
+          <ProgressBar value={position} max={total} label={responseLabel} className="mt-3" />
         </div>
 
-        {captions ? (
-          <Transcript moment={moment} run={run} phase={phase} reply={c.reply} caption={c.caption} cardOpen={cardOpen} baseline={c.isBaseline} />
-        ) : (
-          <p className="flex flex-1 items-center justify-center px-8 text-center text-[14px] text-ink-2">{t.conversation.captionsOff}</p>
-        )}
+        <Talk dep={`${run.turnIndex}:${phase}:${c.caption}:${chat}:${c.reply?.attempt ?? 0}`}>
+          {showStage && (
+            <div className="-mx-4">
+              <AvatarStage
+                character={moment.character}
+                line={turn.parentLine}
+                speaking={c.speakingParent}
+                compact={false}
+                videoUrl={turn.videoUrl}
+                scene={sceneFor(moment)}
+                mood={turn.mood}
+                thinking={phase === 'checking'}
+                onHearAgain={waiting && !c.speakingParent ? c.hearAgain : undefined}
+              />
+            </div>
+          )}
+          {showStage && phase !== 'listening' && phase !== 'checking' && (
+            <p className="mt-3 rounded-card bg-mist px-4 py-3 text-[15px] leading-[22px] text-ink-2">
+              <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
+            </p>
+          )}
 
-        {cardOpen && c.reply && (
-          <div className="shrink-0 px-4 pb-2">
-            <CorrectionCard reply={c.reply} momentId={moment.id} seconds={seconds} onDismiss={() => setDocked(replyKey)} onRetry={() => {
-              c.sayItAgain();
-              if (c.typing) requestTypingFocus();
-            }} />
-          </div>
-        )}
+          <Transcript moment={moment} run={run} phase={phase} reply={c.reply} caption={c.caption} all={chat || phase === 'feedback'} baseline={c.isBaseline} onSayAgain={sayAgain} />
 
-        {waiting && (
-          <div className="shrink-0 px-4 pb-2">
-            {phase === 'not-heard' ? (
-              <p role="alert" className="rounded-card bg-mist px-4 py-3 text-center text-[14.5px] font-semibold text-ink">
-                {t.conversation.notHeard}
-              </p>
-            ) : c.typing || c.speakingParent ? null : (
-              // The suggestion waits until she has heard the parent out.
-              <HintPanel hint={turn.hint} turnId={turn.id} />
-            )}
-            {c.typing && <TypingBox key={turn.id} onSend={c.sendTyped} />}
-          </div>
-        )}
+          {phase === 'checking' && (
+            <p className="mt-2 flex items-center justify-end gap-2 text-[14.5px] font-semibold text-ink-2" role="status">
+              <span className="flex gap-1" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className="size-2 animate-bounce rounded-full bg-action" style={{ animationDelay: `${i * 140}ms`, opacity: 1 - i * 0.3 }} />
+                ))}
+              </span>
+              {t.conversation.checking}
+            </p>
+          )}
+
+          {phase === 'feedback' && c.reply && !c.isBaseline && (
+            <div className="mt-3">
+              <CorrectionCard reply={c.reply} momentId={moment.id} onRetry={sayAgain} />
+            </div>
+          )}
+
+          {waiting && (
+            <div className="mt-3 flex flex-col items-start gap-3">
+              {offline ? (
+                <OfflineCard position={position} onRetry={() => void c.startRecording()} />
+              ) : micOff && !c.typing ? (
+                <MicOffCard onRetry={() => void c.startRecording()} onType={() => {
+                  c.setTyping(true);
+                  requestTypingFocus();
+                }} />
+              ) : (
+                <>
+                  {!c.speakingParent && (
+                    <Pill className="gap-1.5 px-3 py-1 text-[15px]">
+                      <MicIcon size={16} />
+                      {t.conversation.yourTurn}
+                    </Pill>
+                  )}
+                  {phase === 'not-heard' ? (
+                    <Notice icon={<EarIcon size={22} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
+                  ) : c.typing || c.speakingParent ? null : (
+                    // The suggestion waits until she has heard the parent out.
+                    <div className="w-full">
+                      <HintPanel key={turn.id} hint={turn.hint} turnId={turn.id} redo={run.runNumber > 1 && !c.isBaseline} onReveal={setFullAnswer} />
+                    </div>
+                  )}
+                  {c.typing && <TypingBox key={turn.id} onSend={c.sendTyped} />}
+                </>
+              )}
+            </div>
+          )}
+        </Talk>
       </main>
 
-      <CallControls c={c} camera={camera} captions={captions} onCaptions={() => setCaptions((v) => !v)} onLeave={back} cardOpen={cardOpen} />
+      <Footer c={c} offline={offline} micOff={micOff} fullAnswer={fullAnswer} />
       <Announcer phase={phase} reply={c.reply} />
+
+      <BottomSheet open={leaving} title={t.conversation.leaveTitle} onClose={() => setLeaving(false)}>
+        <p className="mx-auto mt-2 max-w-[300px] text-[15.5px] leading-[22px] text-ink-2">{t.conversation.leaveBody(position)}</p>
+        <Button block className="mt-6" onClick={() => setLeaving(false)}>
+          {t.conversation.keepPractising}
+        </Button>
+        <button type="button" onClick={back} className="mt-3 h-11 w-full rounded-full text-[17px] font-bold text-danger-ink hover:bg-danger-wash">
+          {t.conversation.leaveForNow}
+        </button>
+      </BottomSheet>
     </Screen>
   );
 }
 
-/** Elapsed practice time, like a call timer. */
-function CallTimer() {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
+/** The scrolling middle of the screen; keeps the newest words in view. */
+function Talk({ dep, children }: { dep: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const s = Math.floor((now - start) / 1000);
+    const el = box.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [dep]);
   return (
-    <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-mist px-2.5 text-[13px] font-extrabold text-ink tabular-nums" role="timer" aria-label={t.conversation.callTime}>
-      <span className="size-2 rounded-full bg-stop" aria-hidden="true" />
-      {Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}
-    </span>
+    <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-4">
+      {children}
+    </div>
   );
 }
 
-/** Her own camera, picture-in-picture (mirrored, never sent or recorded). */
-function SelfView({ status, stream, small }: { status: CameraStatus; stream: MediaStream | null; small: boolean }) {
-  const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (video.current) video.current.srcObject = stream;
-  }, [stream]);
-  if (status !== 'on' || !stream) return null;
+function Notice({ icon, title, body, alert, children }: { icon: ReactNode; title: string; body: string; alert?: boolean; children?: ReactNode }) {
   return (
-    <div
-      className={cn(
-        'absolute top-3 right-3 overflow-hidden rounded-[14px] border-2 border-white bg-black shadow-soft transition-[width,height] duration-300',
-        small ? 'h-[76px] w-[58px]' : 'h-[104px] w-[80px]',
-      )}
-    >
-      <video ref={video} className="size-full -scale-x-100 object-cover" autoPlay playsInline muted aria-label={t.conversation.you} />
-      <span className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-2 text-[10.5px] font-bold text-white">{t.conversation.you}</span>
-    </div>
+    <section role={alert ? 'alert' : undefined} className="w-full rounded-card bg-mist px-4 py-4">
+      <div className="flex items-start gap-3.5">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface text-action" aria-hidden="true">
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[18px] leading-6 font-bold">{title}</h2>
+          <p className="mt-0.5 text-[15px] leading-[22px] text-ink-2">{body}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function OfflineCard({ position, onRetry }: { position: number; onRetry: () => void }) {
+  return (
+    <Notice icon={<WifiOffIcon size={20} className="text-ink" />} title={t.conversation.offlineTitle} body={t.conversation.offlineBody(position)} alert>
+      <Button variant="outline" block className="mt-4" onClick={onRetry}>
+        <RetryIcon size={18} />
+        {t.conversation.tryAgain}
+      </Button>
+    </Notice>
+  );
+}
+
+function MicOffCard({ onRetry, onType }: { onRetry: () => void; onType: () => void }) {
+  return (
+    <Notice icon={<MicOffIcon size={20} className="text-stop" />} title={t.conversation.micOffTitle} body={t.conversation.micOffBody} alert>
+      <Button block className="mt-4" onClick={onRetry}>
+        {t.conversation.tryAgain}
+      </Button>
+      <Button variant="ghost" size="md" block className="mt-1" onClick={onType}>
+        {t.conversation.typeInstead}
+      </Button>
+    </Notice>
   );
 }
 
@@ -182,60 +255,40 @@ function Transcript({
   phase,
   reply,
   caption,
-  cardOpen,
+  all,
   baseline,
+  onSayAgain,
 }: {
   moment: Moment;
   run: Run;
   phase: ConversationPhase;
   reply: Reply | null;
   caption: string;
-  cardOpen: boolean;
+  /** The whole conversation so far ("Show chat"), else just this line. */
+  all: boolean;
   baseline: boolean;
+  onSayAgain: () => void;
 }) {
-  const list = useRef<HTMLOListElement>(null);
   const items = run.turnIds
     .slice(0, run.turnIndex + 1)
     .map((id) => moment.turns.find((x) => x.id === id))
     .filter((x): x is Moment['turns'][number] => Boolean(x));
-
-  // Keep the newest words in view as the conversation grows — and while the parent's tile resizes
-  // (it shrinks for the correction card and grows back when the card docks).
-  useEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const toEnd = () => {
-      el.scrollTop = el.scrollHeight;
-    };
-    toEnd();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(toEnd);
-    watch.observe(el);
-    const stop = setTimeout(() => watch.disconnect(), 600);
-    return () => {
-      clearTimeout(stop);
-      watch.disconnect();
-    };
-  }, [run.turnIndex, phase, caption, cardOpen, reply]);
-
-  const plain = (r: Reply): Reply => ({ ...r, feedback: { ...r.feedback, fix: null } });
+  const plain = (r: Reply): Reply => ({ ...r, feedback: { ...r.feedback, fix: null, moreFixes: [] } });
+  const shown = all && phase !== 'feedback' ? items : items.slice(-1);
 
   return (
-    <ol ref={list} aria-label={t.conversation.chatLabel} className="flex min-h-[96px] flex-1 flex-col gap-2.5 overflow-y-auto px-4 pt-3 pb-3">
-      <li className="mx-auto max-w-[320px] rounded-full bg-mist px-3.5 py-1.5 text-center text-[12.5px] leading-[18px] text-ink-2">
-        <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
-      </li>
-      {items.map((turn, i) => {
-        const isCurrent = i === run.turnIndex;
+    <ol aria-label={t.conversation.chatLabel} className="mt-3 flex flex-col gap-3">
+      {shown.map((turn) => {
+        const isCurrent = turn.id === items[items.length - 1]?.id;
         const past = run.replies.find((r) => r.turnId === turn.id);
         const parent = <ParentBubble key={`${turn.id}-p`} character={moment.character} text={turn.parentLine} speechId={`chat:${turn.id}`} />;
         if (!isCurrent) return [parent, past ? <UserBubble key={`${turn.id}-r`} reply={baseline ? plain(past) : past} showCorrection={!baseline} /> : null];
         let mine: ReactNode = null;
         if (phase === 'listening' || phase === 'checking') {
-          mine = <LiveBubble key={`${turn.id}-live`} text={caption} active={phase === 'listening' || !caption} />;
+          mine = <LiveBubble key={`${turn.id}-live`} text={caption} active={phase === 'listening'} />;
         } else if (phase === 'feedback' && reply) {
-          // While the card floats, her bubble shows the marked slip only; then the correction docks here.
-          mine = <UserBubble key={`${turn.id}-now`} reply={baseline ? plain(reply) : reply} showCorrection={!cardOpen && !baseline} />;
+          // The verdict card sits right under her words.
+          mine = <UserBubble key={`${turn.id}-now`} reply={baseline ? plain(reply) : reply} showCorrection={false} onSayAgain={onSayAgain} />;
         }
         return [parent, mine];
       })}
@@ -245,99 +298,38 @@ function Transcript({
 
 type Conversation = ReturnType<typeof useConversation>;
 
-function RoundButton({
-  label,
-  pressed,
-  onClick,
-  tone = 'idle',
-  disabled,
-  children,
-}: {
-  label: string;
-  pressed?: boolean;
-  onClick: () => void;
-  tone?: 'idle' | 'on' | 'end';
-  disabled?: boolean;
-  children: ReactNode;
-}) {
+function BigMic({ label, onClick, disabled, busy, tone = 'go', level = 0, children }: { label: string; onClick?: () => void; disabled?: boolean; busy?: boolean; tone?: 'go' | 'idle'; level?: number; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-busy={busy}
       aria-label={label}
-      aria-pressed={pressed}
       className={cn(
-        'flex size-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 min-[380px]:size-12',
-        tone === 'on' && 'bg-action text-on-action',
-        tone === 'idle' && 'bg-mist text-ink hover:bg-line',
-        tone === 'end' && 'bg-stop text-white hover:brightness-95',
+        'flex size-[72px] items-center justify-center rounded-full transition-[transform,box-shadow] duration-75 active:scale-95',
+        tone === 'go' ? 'bg-action text-on-action hover:bg-action-strong' : 'bg-line text-surface',
+        busy && 'animate-pulse',
       )}
+      style={tone === 'go' && level > 0 ? { boxShadow: `0 0 0 ${Math.round(level * 12)}px rgb(0 62 242 / 0.16), 0 0 0 ${Math.round(level * 22)}px rgb(0 62 242 / 0.07)` } : undefined}
     >
       {children}
     </button>
   );
 }
 
-function CallControls({
-  c,
-  camera,
-  captions,
-  onCaptions,
-  onLeave,
-  cardOpen,
-}: {
-  c: Conversation;
-  camera: ReturnType<typeof useCamera>;
-  captions: boolean;
-  onCaptions: () => void;
-  onLeave: () => void;
-  cardOpen: boolean;
-}) {
+function Footer({ c, offline, micOff, fullAnswer }: { c: Conversation; offline: boolean; micOff: boolean; fullAnswer: boolean }) {
   const { phase } = c;
   const level = c.levels.length ? c.levels.reduce((a, b) => a + b, 0) / c.levels.length : 0;
   const requesting = phase === 'requesting';
-  const camOn = camera.status === 'on';
+  const who = c.moment?.character.name ?? '';
 
-  let status: ReactNode = null;
-  if (phase === 'listening') {
-    status = (
-      <>
-        <span className="font-bold text-ink">{t.conversation.listening}</span> {t.conversation.takeYourTime}
-      </>
-    );
-  } else if (phase === 'checking') {
-    status = <span className="font-semibold">{t.conversation.checking}</span>;
-  } else if (phase === 'turn' || phase === 'not-heard' || requesting) {
-    status = (
-      <span className="font-bold text-ink">
-        {phase === 'not-heard' ? t.conversation.tryAgain : c.speakingParent ? t.conversation.listenFirst : t.conversation.tapToSpeak}
-      </span>
-    );
-  }
-
+  let title: ReactNode = null;
+  let sub: ReactNode = null;
   let main: ReactNode;
-  if (phase === 'listening') {
-    main = (
-      <button
-        type="button"
-        onClick={() => void c.stopRecording()}
-        aria-label={t.conversation.stopRecording}
-        className="flex size-16 items-center justify-center rounded-full bg-stop text-white transition-shadow duration-75 hover:brightness-95"
-        style={{ boxShadow: `0 6px 16px rgb(217 54 54 / 0.35), 0 0 0 ${Math.round(level * 12)}px rgb(217 54 54 / 0.18), 0 0 0 ${Math.round(level * 22)}px rgb(217 54 54 / 0.08)` }}
-      >
-        <StopIcon size={26} />
-      </button>
-    );
-  } else if (phase === 'checking') {
-    main = (
-      <span className="flex size-16 items-center justify-center gap-1.5 rounded-full bg-sky" role="status" aria-label={t.conversation.checking}>
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="size-2.5 animate-bounce rounded-full bg-action" style={{ animationDelay: `${i * 140}ms` }} />
-        ))}
-      </span>
-    );
-  } else if (phase === 'feedback') {
+  let extra: ReactNode = null;
+
+  if (phase === 'feedback') {
     main = (
       <button
         type="button"
@@ -347,89 +339,107 @@ function CallControls({
         }}
         disabled={c.advancing}
         aria-busy={c.advancing}
-        aria-label={t.conversation.continue}
-        className="flex h-16 items-center gap-1.5 rounded-full bg-action px-5 text-[17px] font-bold text-on-action shadow-[0_6px_16px_rgb(0_62_242/0.3)] hover:bg-action-strong disabled:opacity-60 min-[380px]:px-6"
+        className="flex h-[60px] items-center gap-2 rounded-full bg-action px-9 text-[19px] font-bold text-on-action hover:bg-action-strong disabled:opacity-60"
       >
         {t.conversation.continue}
-        <ArrowRightIcon size={20} />
+        <ChevronRightIcon size={20} />
       </button>
     );
-  } else {
+  } else if (phase === 'listening') {
+    title = (
+      <span className="inline-flex items-center gap-2 font-bold text-stop">
+        <span className="size-2.5 animate-pulse rounded-full bg-stop" aria-hidden="true" />
+        {t.conversation.recordingTitle} · <span className="font-semibold">{t.conversation.recordingSub}</span>
+      </span>
+    );
+    sub = t.conversation.recordingHelp;
     main = (
-      <button
-        type="button"
+      <BigMic label={t.conversation.stopRecording} onClick={() => void c.stopRecording()} level={level}>
+        <StopIcon size={26} />
+      </BigMic>
+    );
+    extra = (
+      <Button variant="ghost" size="md" className="h-9 text-[15.5px]" onClick={c.startOver}>
+        <RetryIcon size={16} />
+        {t.conversation.startOver}
+      </Button>
+    );
+  } else if (phase === 'checking') {
+    title = t.conversation.oneMoment;
+    sub = t.conversation.readingYou;
+    main = (
+      <BigMic label={t.conversation.checking} disabled tone="idle">
+        <MicIcon size={30} />
+      </BigMic>
+    );
+  } else if (offline) {
+    main = (
+      <BigMic label={t.conversation.startRecording} disabled tone="idle">
+        <MicIcon size={30} />
+      </BigMic>
+    );
+  } else if (micOff && !c.typing) {
+    title = t.conversation.placeSaved;
+    sub = t.conversation.micOffFooter;
+    main = (
+      <BigMic label={t.conversation.startRecording} disabled tone="idle">
+        <MicIcon size={30} />
+      </BigMic>
+    );
+  } else if (c.speakingParent) {
+    title = t.conversation.listenFirst;
+    sub = t.conversation.listenFirstSub(who);
+    main = (
+      <BigMic label={t.conversation.startRecording} disabled tone="idle">
+        <MicIcon size={30} />
+      </BigMic>
+    );
+  } else {
+    title = fullAnswer ? t.conversation.ownWordsFirst : t.conversation.tapToSpeak;
+    sub = requesting ? t.conversation.waitingForMic : phase === 'not-heard' ? t.conversation.nothingSaved : t.conversation.accentNote;
+    main = c.typing ? null : (
+      <BigMic
+        label={t.conversation.startRecording}
         onClick={() => {
           c.setTyping(false);
           void c.startRecording();
         }}
         disabled={requesting}
-        aria-busy={requesting}
-        aria-label={t.conversation.startRecording}
-        className={cn(
-          'flex size-16 items-center justify-center rounded-full bg-action text-on-action shadow-[0_6px_16px_rgb(0_62_242/0.3)] transition-transform hover:bg-action-strong active:scale-95',
-          requesting && 'animate-pulse',
-        )}
+        busy={requesting}
       >
-        <MicIcon size={28} />
-      </button>
+        <MicIcon size={30} />
+      </BigMic>
     );
+    if (c.typing || c.micStatus === 'unsupported' || c.micStatus === 'error') {
+      extra = (
+        <Button variant="ghost" size="md" className="h-9 text-[15.5px]" onClick={() => {
+          if (!c.typing) requestTypingFocus();
+          c.setTyping(!c.typing);
+        }}>
+          {c.typing ? t.conversation.speakInstead : t.conversation.typeInstead}
+        </Button>
+      );
+    }
   }
 
   return (
-    <footer className="shrink-0 border-t border-line bg-surface px-4 pt-2 pb-[max(env(safe-area-inset-bottom),12px)]">
-      {status && <p className="min-h-5 text-center text-[13.5px] text-ink-2">{status}</p>}
-      <MicMessage status={c.micStatus} requesting={requesting} firstTurn={c.run?.turnIndex === 0 && phase === 'turn'} />
-      {c.actionError && (
-        <p role="alert" className="text-center text-[13px] font-semibold text-stop">
+    <footer className="shrink-0 border-t border-line bg-surface px-4 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">
+      {title && <p className="text-center text-[18px] leading-6 font-bold text-ink">{title}</p>}
+      {sub && <p className="mt-0.5 text-center text-[14.5px] leading-5 text-ink-2">{sub}</p>}
+      <MicMessage status={c.micStatus} />
+      {c.actionError && !isNetwork(c.actionError) && (
+        <p role="alert" className="mt-1 text-center text-[13.5px] font-semibold text-stop">
           {c.actionError.message}
         </p>
       )}
-      <div className="mt-1.5 flex items-center justify-between gap-1">
-        <RoundButton label={camOn ? t.conversation.cameraOff : t.conversation.cameraOn} pressed={camOn} tone={camOn ? 'on' : 'idle'} onClick={camera.toggle} disabled={camera.status === 'starting'}>
-          {camOn ? <CameraIcon size={22} /> : <CameraOffIcon size={22} />}
-        </RoundButton>
-        <RoundButton label={t.conversation.captions} pressed={captions} tone={captions ? 'on' : 'idle'} onClick={onCaptions}>
-          <CaptionsIcon size={22} />
-        </RoundButton>
-        {main}
-        <RoundButton
-          label={c.typing ? t.conversation.speakInstead : t.conversation.typeInstead}
-          pressed={c.typing}
-          tone={c.typing && (phase === 'turn' || phase === 'not-heard') ? 'on' : 'idle'}
-          onClick={() => {
-            const next = !c.typing;
-            c.setTyping(next);
-            if (next) requestTypingFocus();
-          }}
-          disabled={phase !== 'turn' && phase !== 'not-heard'}
-        >
-          <KeyboardIcon size={22} />
-        </RoundButton>
-        <RoundButton label={t.conversation.leave} tone="end" onClick={onLeave}>
-          <PhoneDownIcon size={22} />
-        </RoundButton>
-      </div>
-      {phase === 'listening' && (
-        <div className="mt-0.5 flex justify-center">
-          <Button variant="ghost" size="md" className="h-9 text-[15px]" onClick={c.startOver}>
-            {t.conversation.startOver}
-          </Button>
-        </div>
-      )}
-      {phase === 'feedback' && !(cardOpen && c.reply?.feedback.fix) && (
-        <div className="mt-0.5 flex justify-center">
-          <Button variant="ghost" size="md" className="h-9 text-[15px]" onClick={c.sayItAgain} disabled={c.advancing}>
-            {t.conversation.sayItAgain}
-          </Button>
-        </div>
-      )}
-      {camera.status === 'blocked' && <p className="mt-1 text-center text-[12.5px] text-ink-2">{t.conversation.cameraBlocked}</p>}
+      {extra && <div className="flex justify-center">{extra}</div>}
+      {main && <div className={cn('flex justify-center', title || sub || extra ? 'mt-3' : 'mt-0.5')}>{main}</div>}
     </footer>
   );
 }
 
 /**
- * Keyboard flow: switching to typing, or "Say It Again" while typing, puts the cursor in the reply
+ * Keyboard flow: switching to typing, or "Say it again" while typing, puts the cursor in the reply
  * box. A flag covers the box that's about to mount; the event covers the one already there.
  */
 const TYPING_FOCUS = 'elsa:typing-focus';
@@ -453,7 +463,7 @@ function TypingBox({ onSend }: { onSend: (text: string) => void }) {
   }, []);
   return (
     <form
-      className="flex items-end gap-2"
+      className="flex w-full items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         onSend(text);
@@ -487,19 +497,14 @@ function TypingBox({ onSend }: { onSend: (text: string) => void }) {
   );
 }
 
-function MicMessage({ status, requesting, firstTurn }: { status: RecorderStatus; requesting: boolean; firstTurn: boolean }) {
-  const problem =
-    status === 'denied' ? t.conversation.micBlocked : status === 'unsupported' ? t.conversation.micUnsupported : status === 'error' ? t.conversation.micError : null;
-  if (problem) {
-    return (
-      <p role="alert" className="mx-auto max-w-[320px] text-center text-[13px] font-semibold text-stop">
-        {problem}
-      </p>
-    );
-  }
-  if (requesting) return <p className="text-center text-[12.5px] text-ink-2">{t.conversation.waitingForMic}</p>;
-  if (firstTurn) return <p className="text-center text-[12.5px] text-ink-2">{t.conversation.accentNote}</p>;
-  return null;
+function MicMessage({ status }: { status: RecorderStatus }) {
+  const problem = status === 'unsupported' ? t.conversation.micUnsupported : status === 'error' ? t.conversation.micError : null;
+  if (!problem) return null;
+  return (
+    <p role="alert" className="mx-auto mt-1 max-w-[320px] text-center text-[13.5px] font-semibold text-stop">
+      {problem}
+    </p>
+  );
 }
 
 /** Screen-reader announcements for phase changes. */
@@ -507,10 +512,10 @@ function Announcer({ phase, reply }: { phase: ConversationPhase; reply: Reply | 
   let message = '';
   if (phase === 'listening') message = t.conversation.listening;
   else if (phase === 'checking') message = t.conversation.checking;
-  else if (phase === 'not-heard') message = t.conversation.notHeard;
+  else if (phase === 'not-heard') message = t.conversation.notHeardTitle;
   else if (phase === 'feedback' && reply) {
     const fix = reply.feedback.fix;
-    message = [...reply.feedback.positives, fix ? `${t.conversation.grammarFix}: ${fix.better}` : ''].filter(Boolean).join('. ');
+    message = [...reply.feedback.positives, fix ? `${t.conversation.grammarFix}: ${fix.better}` : t.conversation.wellSaidTitle].filter(Boolean).join('. ');
   }
   return (
     <p className="sr-only" aria-live="polite" aria-atomic="true">

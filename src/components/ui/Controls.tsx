@@ -112,3 +112,31 @@ export function Section({ title, children, className }: { title: string; childre
     </section>
   );
 }
+
+/** A native modal sheet that rises from the bottom (focus trapped and Esc handled by the browser). */
+export function BottomSheet({ open, title, children, onClose }: { open: boolean; title: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal?.();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="mx-auto mt-auto mb-0 w-full max-w-[480px] rounded-t-[28px] bg-surface p-0 text-ink shadow-card backdrop:bg-black/40 open:animate-rise"
+    >
+      <div className="px-6 pt-3 pb-[max(env(safe-area-inset-bottom),24px)] text-center">
+        <span className="mx-auto block h-1.5 w-12 rounded-full bg-line" aria-hidden="true" />
+        <h2 id={titleId} className="mt-5 text-[22px] font-bold">
+          {title}
+        </h2>
+        {children}
+      </div>
+    </dialog>
+  );
+}

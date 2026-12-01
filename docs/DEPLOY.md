@@ -1,7 +1,9 @@
 # Deploying ELSA
 
 ELSA is one Docker image: the React app and the FastAPI backend in one container, plus
-PostgreSQL. It needs HTTPS (session cookies are `Secure`) and a long-running server (Gemini Live
+PostgreSQL. The image starts with no setup at all: without `DATABASE_URL` it runs on SQLite inside
+the container (fine for a trial, but put `/app/backend/data` on a volume or add PostgreSQL before
+real teachers use it), and without `ENTRY_LINK_SECRET` it makes its own link key on first start. It needs HTTPS (session cookies are `Secure`) and a long-running server (Gemini Live
 uses WebSockets), so static hosts such as Vercel or Netlify can't run it.
 
 ## Option A: Render (managed, about 15 minutes)
@@ -33,15 +35,18 @@ any time from the console (Settings).
 1. In the Railway project, add **New → Database → PostgreSQL** (next to the ELSA service).
 2. On the ELSA service, open **Variables** and add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (a reference to the database; Railway fills it in);
-   - `ENTRY_LINK_SECRET`: 32+ random characters, shared with Buddy's World;
    - `GEMINI_API_KEYS`, and `HOST_API_KEY` if Buddy's World fetches reminders;
    - `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` for the first start (remove them afterwards).
-3. Deploy. If the deploy log shows "Production needs PostgreSQL" or "needs signed entry links",
-   a variable from step 2 is missing on the ELSA service (not just on the database).
-4. Make a test link from the service's shell (`railway ssh` or the dashboard's shell):
+   `ENTRY_LINK_SECRET` is optional: without it ELSA makes its own key on first start.
+3. Deploy. `/api/ready` should show `"database_kind": "postgresql"`. If it shows
+   `"database_fallback": true` (and the log says `database_fallback_sqlite`), `DATABASE_URL` isn't
+   reaching the ELSA service. The app still runs, but on SQLite inside the container, and Railway
+   wipes that disk on every deploy. Fix the variable, or attach a Railway volume at `/app/backend/data`
+   to keep SQLite.
+4. Copy the link key for Buddy's World from the admin console (Settings → Buddy's World link key), or
+   run `python -m ai_tutor link-secret` in the service's shell.
+5. Make a test link from the service's shell (`railway ssh` or the dashboard's shell):
    `python -m ai_tutor make-link test-teacher Priya --base https://<your-app>.up.railway.app`.
-
-Railway's own disk is wiped on every deploy, which is why ELSA keeps everything in PostgreSQL.
 
 ## Option B: Docker Compose on a server
 
@@ -50,9 +55,9 @@ On any Linux VM with Docker (a small one, say 2 vCPU and 2 GB RAM, is a reasonab
 ```bash
 git clone https://github.com/sobbify/ai-tutor.git && cd ai-tutor
 cp docker.env.example .env
-# Edit .env: POSTGRES_PASSWORD, GEMINI_API_KEYS, HOST_API_KEY, ENTRY_LINK_SECRET
-# (32+ random characters each; e.g. `openssl rand -base64 36`), and for the first start
-# ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
+# Edit .env: POSTGRES_PASSWORD, GEMINI_API_KEYS, HOST_API_KEY (long random values, e.g.
+# `openssl rand -base64 36`), and for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
+# ENTRY_LINK_SECRET is optional: leave it empty and the app makes its own key.
 docker compose up -d --build
 docker compose logs -f app        # wait for "startup", then Ctrl+C
 ```
@@ -90,9 +95,9 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 
 | Variable | Why |
 |---|---|
-| `ENVIRONMENT=production` | Secure cookies, HSTS, no API docs; refuses SQLite and unsigned links. |
-| `DATABASE_URL` | PostgreSQL. `postgres://…` and `?sslmode=require` URLs are accepted. |
-| `ENTRY_LINK_SECRET` | 32+ characters, shared with Buddy's World's server. Required. |
+| `ENVIRONMENT=production` | Secure cookies, HSTS, no API docs; always checks link signatures. |
+| `DATABASE_URL` | PostgreSQL. `postgres://…` and `?sslmode=require` URLs are accepted. Empty = SQLite fallback (warned). |
+| `ENTRY_LINK_SECRET` | Optional. 32+ characters shared with Buddy's World. Empty = the deployment makes and keeps its own key. |
 | `GEMINI_API_KEYS` | Billed key(s), comma-separated. Without a working key, replies show "try again". |
 | `HOST_API_KEY` | Turns on the reminders feed for Buddy's World. |
 | `EMBED_ORIGINS` | Only if Buddy's World shows ELSA in an `<iframe>`. |

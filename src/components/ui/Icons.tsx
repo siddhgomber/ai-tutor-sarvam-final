@@ -240,3 +240,56 @@ export const ShareIcon = (p: IconProps) => (
   </Icon>
 );
 
+
+export const ChatsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h7A2.5 2.5 0 0 1 16 6.5v4a2.5 2.5 0 0 1-2.5 2.5H9l-3.2 2.4V13A2.5 2.5 0 0 1 4 10.5Z" />
+    <path d="M16 9h1.5A2.5 2.5 0 0 1 20 11.5v4a2.5 2.5 0 0 1-2 2.45V20l-2.8-2H12a2.5 2.5 0 0 1-2.4-1.8" />
+  </Icon>
+);
+export const RetryIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.3} {...p}>
+    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4h4" />
+  </Icon>
+);
+export const ChevronDownIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.4} {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+export const ChevronUpIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.4} {...p}>
+    <path d="m6 15 6-6 6 6" />
+  </Icon>
+);
+export const BulbIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z" />
+  </Icon>
+);
+export const WifiOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.2-2.4M19 12.9a10 10 0 0 0-2.7-1.8M1.8 9.1A15 15 0 0 1 6 6.6M22.2 9.1A15 15 0 0 0 11 5.1M12 20h.01" />
+  </Icon>
+);
+export const EarIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M7 9.5a5 5 0 0 1 10 0c0 2.6-2.5 3.6-3 5.5-.4 1.6-1.4 3-3.3 3A2.7 2.7 0 0 1 8 15.3" />
+    <path d="M10 9.5a2 2 0 0 1 4 0" />
+  </Icon>
+);
+export const MicOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 3l18 18M9 9v2a3 3 0 0 0 5.1 2.1M15 10V6a3 3 0 0 0-5.7-1.3M18.5 11a6.5 6.5 0 0 1-1.1 3.6M5.5 11a6.5 6.5 0 0 0 10 5.5M12 17.5V21" />
+  </Icon>
+);
+export const TrendUpIcon = (p: IconProps) => (
+  <Icon strokeWidth={2.3} {...p}>
+    <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />
+  </Icon>
+);
+export const SparkleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 4v4M12 16v4M4 12h4M16 12h4M7 7l1.5 1.5M15.5 15.5 17 17M7 17l1.5-1.5M15.5 8.5 17 7" />
+  </Icon>
+);

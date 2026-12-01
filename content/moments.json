@@ -1,6 +1,6 @@
 {
   "$comment": "Practice scripts (draft for academic-team review) — single source for the browser mock and the FastAPI backend. kind: programme (the 15-day course, by week) | anytime (rehearse on demand) | baseline (first friendly chat). minLevel: 1 calm · 2 surprise follow-up · 3 worried · 4 upset or fast-talking. knownFixes.pattern is a case-insensitive regex. Bump \"version\" to push script changes into existing databases.",
-  "version": 2,
+  "version": 3,
   "learner": {
     "firstName": "Priya"
   },
@@ -859,8 +859,8 @@
           "minLevel": 1
         }
       ],
-      "kind": "anytime",
-      "week": null,
+      "kind": "programme",
+      "week": 3,
       "lesson": {
         "title": "Welcome a new family",
         "intro": "Be warm, answer simply, and ask a question back.",

@@ -61,10 +61,13 @@ The host app opens a **signed** link (full spec and code samples: [`docs/HOST-IN
 https://<server>/in?uid=<learner id>&name=<display name>&centre=<centre id>&ts=<unix seconds>&sig=<HMAC-SHA256>
 ```
 
-`sig` is the HMAC-SHA256 of `uid\nname\ncentre\nts` with the shared `ENTRY_LINK_SECRET`, and a link
-works for 5 minutes. Production refuses to start without a secret; in development, plain
-`/in?uid=…&name=…` links work. `python -m ai_tutor make-link <uid> <name>` prints a signed link for
-testing.
+`sig` is the HMAC-SHA256 of `uid\nname\ncentre\nts` with the shared key, and a link works for
+5 minutes. The key is `ENTRY_LINK_SECRET` if you set one. Otherwise a production container makes its
+own on first start, needing no setup, and keeps it in the database so restarts don't change it.
+Read the key in the admin console (Settings → Buddy's World link key) or with
+`python -m ai_tutor link-secret`, and give it to Buddy's World. In development, plain
+`/in?uid=…&name=…` links work. `python -m ai_tutor make-link <uid> <name>` prints a signed link
+for testing.
 
 `centre` is optional. Practice groups only mix teachers of the same centre, so a teacher whose
 link has no centre can't start or join a group.
@@ -160,19 +163,22 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
 
 See [`backend/README.md`](backend/README.md) for the API, configuration, migrations and operations.
 
-**Production runs on PostgreSQL only.** With `ENVIRONMENT=production` the app refuses to start
-unless `DATABASE_URL` points at PostgreSQL (SQLite is for development and tests). Host-style URLs
-work as given — `postgres://…` or `postgresql://…?sslmode=require` are converted for the asyncpg
-driver — and `GET /api/ready` reports `"database_kind": "postgresql"`. `docker compose up` runs
-PostgreSQL 16 next to the app.
+**PostgreSQL in production, SQLite as the fallback.** Point `DATABASE_URL` at PostgreSQL for a real
+deployment. Host-style URLs work as given: `postgres://…` or `postgresql://…?sslmode=require` are
+converted for the asyncpg driver. With no `DATABASE_URL` (or an empty one) the container still starts,
+on SQLite in `/app/backend/data`, and logs `database_fallback_sqlite`. That data is lost on redeploy
+unless the folder is on a volume. `GET /api/ready` reports `database_kind` and `database_fallback`.
+A configured PostgreSQL that is still starting is retried for a minute (`DATABASE_WAIT_SECONDS`). It
+never silently switches to SQLite, so the data can't end up split between two databases.
+`docker compose up` runs PostgreSQL 16 next to the app.
 
 **Deploying:** [`docs/DEPLOY.md`](docs/DEPLOY.md) covers Docker Compose on a server (with HTTPS),
 the Render blueprint (`render.yaml`), the first admin, backups and a go-live checklist.
 
 ## Security
 
-- Signed, short-lived entry links (HMAC-SHA256, 5 minutes); production won't start without the
-  shared secret.
+- Signed, short-lived entry links (HMAC-SHA256, 5 minutes). Production always checks them: with no
+  `ENTRY_LINK_SECRET`, each deployment makes its own key on first start and keeps it in the database.
 - HttpOnly session cookies. Only SHA-256 token hashes are stored. Learner sessions expire after
   7 days of inactivity (30 days at most); admin sessions are separate and short.
 - CSRF protection: state-changing requests need `X-Requested-With` and a same-site `Origin`, and
@@ -193,7 +199,7 @@ the Render blueprint (`render.yaml`), the first admin, backups and a go-live che
 
 ## Quality
 
-- **Backend:** 92 pytest tests pass on SQLite **and** PostgreSQL 16 (realtime audio against a
+- **Backend:** 99 pytest tests pass on SQLite **and** PostgreSQL 16 (realtime audio against a
   fake Gemini Live; `ai-tutor audio-check` runs reply and story feedback against the real one —
   results arrive 1.3–2.2 s after Stop). ruff and mypy `--strict` are clean, and migrations match
   the models and run up and down.
@@ -201,7 +207,7 @@ the Render blueprint (`render.yaml`), the first admin, backups and a go-live che
   articles, prepositions, word order, Indian English that must *not* be "fixed", fillers, Hindi,
   a blunt reply, an off-topic reply, a prompt injection, silence, several slips in one reply). `python -m evals.run_feedback_eval
   --live` voices each one and runs it through the real Gemini Live coach.
-- **Frontend:** 90 Vitest tests, a Playwright end-to-end flow, and axe WCAG 2.1 AA checks with
+- **Frontend:** 92 Vitest tests, a Playwright end-to-end flow, and axe WCAG 2.1 AA checks with
   0 violations on every learner and console screen — in light **and** dark.
 - **Google Lighthouse** (production build): Accessibility 100, Best Practices 100, SEO 100 and
   Performance 92–97 on the learner screens (home, welcome, learn, story, phrasebook, settings,

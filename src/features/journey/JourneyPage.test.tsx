@@ -4,34 +4,34 @@ import { createMockApi } from '@/api/mock/mockApi';
 import { memoryStore, renderRoute, testApi } from '@/test/utils';
 
 describe('Home', () => {
-  it('first visit: lecture 1 opened up as two parts, later lectures as one-line rows', async () => {
+  it('first visit: the moments in order, the first one ready to start', async () => {
     renderRoute('/');
     expect(await screen.findByRole('heading', { name: 'Hi Priya!' })).toBeInTheDocument();
-    expect(screen.getAllByText('0 of 4 lectures done').length).toBeGreaterThan(0);
-    expect(screen.getByRole('heading', { name: 'Your Lectures' })).toBeInTheDocument();
-    // The lecture she is on is already open on the path, so no "Today" card repeats it.
-    expect(screen.queryByRole('link', { name: 'Start Morning Greeting at Drop-off' })).not.toBeInTheDocument();
+    expect(screen.getByText('Practise speaking with parents, one moment at a time.')).toBeInTheDocument();
+    expect(screen.getAllByText('0 of 5 moments done').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Your moments' })).toBeInTheDocument();
+    expect(screen.queryByText('Where you left off')).not.toBeInTheDocument();
 
-    const map = screen.getByRole('region', { name: 'Your practice journey' });
-    expect(within(map).getByText('Lecture 1 of 4')).toBeInTheDocument();
-    expect(within(map).getByRole('heading', { name: 'Morning Greeting at Drop-off' })).toBeInTheDocument();
-    expect(within(map).getByText('With Ria’s mother · 2 parts')).toBeInTheDocument();
-    expect(within(map).getByText('0/2 parts')).toBeInTheDocument();
-    expect(
-      within(map).getByRole('link', { name: 'Morning Greeting at Drop-off, Part 1 · Learn, Key phrases and a tip, start here' }),
-    ).toHaveAttribute('href', '/moments/morning-greeting/learn');
-    expect(within(map).getByText('Start')).toBeInTheDocument();
-    expect(within(map).getByRole('link', { name: /^Morning Greeting at Drop-off, Part 2 · Role-play, \d+ lines, open$/ })).toHaveAttribute(
-      'href',
-      '/moments/morning-greeting',
-    );
-    expect(within(map).getByRole('img', { name: /^Lecture 1 reward, locked$/ })).toBeInTheDocument();
-    // Other lectures: one line each. Ready ones lead to their next step; locked ones aren't links.
-    expect(within(map).getByRole('link', { name: /^Lecture 2:\s*Pick-up Update,\s*Ready$/ })).toHaveAttribute('href', '/moments/pickup-update/learn');
-    expect(within(map).getByRole('img', { name: 'Lecture 3: Parent Meeting, Locked' })).toBeInTheDocument();
-    expect(within(map).queryByRole('link', { name: /Parent Meeting/ })).not.toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Your moments' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Morning Greeting at Drop-off'),
+      expect.stringContaining('Pick-up Update'),
+      expect.stringContaining('Parent Meeting'),
+      expect.stringContaining('Worried or Upset Parent'),
+      expect.stringContaining('Admission Enquiry Tour'),
+    ]);
+    // The one to do now is highlighted with its Start button (to the Learn step first).
+    expect(rows[0]).toHaveAttribute('aria-current', 'step');
+    expect(rows[0]).toHaveTextContent(/\d+ responses/);
+    expect(within(list).getByRole('link', { name: 'Start Morning Greeting at Drop-off' })).toHaveAttribute('href', '/moments/morning-greeting/learn');
+    // Open ones lead to their Learn step; locked ones say what opens them and aren't links.
+    expect(within(list).getByRole('link', { name: /^Pick-up Update, open\. \d+ responses$/ })).toHaveAttribute('href', '/moments/pickup-update/learn');
+    expect(rows[2]).toHaveTextContent('Finish Pick-up Update to open');
+    expect(within(rows[2] as HTMLElement).queryByRole('link')).not.toBeInTheDocument();
+    expect(rows[4]).toHaveTextContent('Finish Worried or Upset Parent to open');
 
-    expect(screen.getByRole('link', { name: /See Progress/ })).toHaveAttribute('href', '/progress');
+    expect(screen.getByRole('link', { name: /See progress/ })).toHaveAttribute('href', '/progress');
 
     // The four main screens sit in a tab bar; Home is the current one.
     const tabs = screen.getByRole('navigation', { name: 'Main' });
@@ -56,29 +56,26 @@ describe('Home', () => {
     renderRoute('/me', api);
     expect(await screen.findByRole('heading', { name: 'Priya' })).toBeInTheDocument();
     expect(screen.getByText('Practice days').closest('div')).toHaveTextContent(/Practice days\d+/);
-    expect(screen.getByRole('link', { name: /Your Progress/ })).toHaveAttribute('href', '/progress');
+    expect(screen.getByRole('link', { name: /Your progress/i })).toHaveAttribute('href', '/progress');
     expect(screen.getByRole('link', { name: /Your Certificate/ })).toHaveAttribute('href', '/certificate');
     expect(screen.getByRole('link', { name: /Settings and Privacy/ })).toHaveAttribute('href', '/settings');
   });
 
-  it('in progress: done lectures link to their summary, the current one shows Continue, streak shows', async () => {
+  it('in progress: where she left off, done moments link to their summary, streak and snowflakes show', async () => {
     const api = testApi();
     api.seedDemoProgress();
     renderRoute('/', api);
-    expect(await screen.findByRole('link', { name: /^Lecture 1:\s*Morning Greeting at Drop-off,\s*Done$/ })).toHaveAttribute(
+    expect(await screen.findByText('Where you left off')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Continue Parent Meeting' })).toHaveAttribute('href', '/moments/parent-meeting');
+    expect(screen.getAllByText('2 of 5 moments done').length).toBeGreaterThan(0);
+    const list = screen.getByRole('list', { name: 'Your moments' });
+    expect(within(list).getByRole('link', { name: 'Morning Greeting at Drop-off, done. View summary' })).toHaveAttribute(
       'href',
       '/moments/morning-greeting/summary',
     );
-    expect(screen.getByRole('link', { name: /^Parent Meeting, Part 2 · Role-play, Response 5 of \d+, start here$/ })).toHaveAttribute(
-      'href',
-      '/moments/parent-meeting',
-    );
-    const map = screen.getByRole('region', { name: 'Your practice journey' });
-    expect(within(map).getByText('Continue')).toBeInTheDocument();
-    expect(within(map).getByText('1/2 parts')).toBeInTheDocument();
-    expect(within(map).getByRole('img', { name: /^Lecture 3 reward, locked$/ })).toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: /^Continue Parent Meeting\. Response 5 of \d+$/ })).toHaveAttribute('href', '/moments/parent-meeting');
     expect(screen.getByText(/Your private streak/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Continue Parent Meeting' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /snowflakes? this week/ })).toHaveAttribute('href', '/me');
   });
 
   it('sends a teacher who hasn’t accepted yet to the welcome screens', async () => {

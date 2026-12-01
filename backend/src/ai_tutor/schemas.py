@@ -222,6 +222,12 @@ class SummaryOut(Camel):
     previous_practise_count: int | None
     snowflakes: SnowflakesEarned | None = None
     improved: list[ImprovedItem] = []
+    # "3 of 5 responses correct · first attempt": first-try grammar on this run, and on the one before.
+    attempt: int = 1
+    correct: int = 0
+    total: int = 0
+    previous_correct: int | None = None
+    went_well: list[str] = []
 
 
 class StartRunIn(Camel):

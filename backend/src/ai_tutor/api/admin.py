@@ -331,6 +331,25 @@ async def put_nudge_settings(body: NudgeSettings, db: DB, admin: CurrentAdmin) -
     return await get_nudge_settings(db)
 
 
+class LinkSecretOut(Camel):
+    """How Buddy's World entry links are signed. ``secret`` only from the reveal call."""
+
+    source: str  # env | generated | none
+    secret: str | None = None
+
+
+@router.get("/link-secret", response_model=LinkSecretOut)
+async def get_link_secret(request: Request) -> LinkSecretOut:
+    return LinkSecretOut(source=state(request).link_secret_source)
+
+
+@router.post("/link-secret/reveal", response_model=LinkSecretOut)
+async def reveal_link_secret(request: Request, db: DB, admin: CurrentAdmin) -> LinkSecretOut:
+    st = state(request)
+    await svc.audit(db, admin, "link_secret.revealed", "settings", "link_secret", source=st.link_secret_source)
+    return LinkSecretOut(source=st.link_secret_source, secret=st.link_secret or None)
+
+
 @router.get("/content/export")
 async def export_content(db: DB, admin: CurrentAdmin) -> Response:
     await svc.audit(db, admin, "content.exported", "content", "all")

@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from . import __version__
 from .api import admin, entry, health, host, journey, practice_ws, web
@@ -28,6 +29,7 @@ from .services.bootstrap import bootstrap_admin
 from .services.content import seed_if_empty
 from .services.evaluator import Evaluator, GeminiEvaluator, RuleBasedEvaluator
 from .services.keys import KeyPool, model_list, parse_keys
+from .services.link_secret import resolve_link_secret
 from .services.listen import GeminiLiveListener, Listener
 from .services.story import GeminiStoryCoach, RuleBasedStoryCoach
 from .services.voice import GeminiLiveSynthesizer, Synthesizer, VoiceService, cancel
@@ -61,6 +63,27 @@ def build_audio(settings: Settings, pool: KeyPool) -> tuple[Synthesizer | None, 
     )
     listener = GeminiLiveListener(pool, settings.gemini_live_model) if settings.live_listen else None
     return synth, listener
+
+
+async def wait_for_database(db: Database, seconds: float) -> None:
+    """A configured PostgreSQL often starts after the app (Compose, Railway): retry, then fail clearly.
+    Never falls back to SQLite here, so a slow database can't split the data in two."""
+    deadline = time.monotonic() + seconds
+    delay = 1.0
+    while True:
+        try:
+            async with db.engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            return
+        except Exception as exc:
+            if time.monotonic() + delay > deadline:
+                raise RuntimeError(
+                    "Can't reach the PostgreSQL database in DATABASE_URL. Check that it is running and the URL is "
+                    "right, or remove DATABASE_URL to run on SQLite (docs/DEPLOY.md)."
+                ) from exc
+            log.warning("database_waiting", retry_in_s=delay, error=type(exc).__name__)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 5.0)
 
 
 def create_app(
@@ -104,6 +127,15 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if settings.sqlite_fallback and not settings.allow_sqlite_in_production:
+            log.warning(
+                "database_fallback_sqlite",
+                hint="No PostgreSQL configured (DATABASE_URL is empty), so ELSA is using SQLite inside the "
+                "container. Practice data is lost on redeploy unless /app/backend/data is on a volume. "
+                "Add PostgreSQL and set DATABASE_URL (docs/DEPLOY.md).",
+            )
+        if not settings.is_sqlite:
+            await wait_for_database(db, settings.database_wait_seconds)
         if settings.environment == "test":
             await db.create_all()
         elif settings.auto_migrate:
@@ -113,6 +145,7 @@ def create_app(
             upgraded = 0 if seeded else await upgrade_content(session, settings.content_file)
             await bootstrap_admin(session, settings.admin_bootstrap_username, settings.admin_bootstrap_password)
             await session.commit()
+            app_state.link_secret, app_state.link_secret_source = await resolve_link_secret(session, settings)
         log.info(
             "startup",
             version=__version__,
@@ -122,6 +155,8 @@ def create_app(
             live_listen=app_state.listener is not None,
             seeded_moments=seeded,
             upgraded_moments=upgraded,
+            database=db.engine.dialect.name,
+            signed_links=app_state.link_secret_source,  # env | generated | none (never the key)
         )
         prewarm = (
             asyncio.create_task(app_state.voice.prewarm(db.sessionmaker))

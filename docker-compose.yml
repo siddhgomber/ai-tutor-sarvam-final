@@ -1,9 +1,9 @@
 # Production-style stack: PostgreSQL + AI Tutor. Put a TLS reverse proxy (Caddy, nginx, a cloud
 # load balancer) in front for HTTPS — cookies are Secure in production.
 #
-#   cp docker.env.example .env      # set POSTGRES_PASSWORD, GEMINI_API_KEYS, HOST_API_KEY
-#   (Windows: scripts\docker-check.ps1 does all of this and smoke-tests the result)
-#   docker compose up -d --build
+#   docker compose up -d --build    # works with no .env at all: the app makes its own link key
+#   (optional) cp docker.env.example .env  # GEMINI_API_KEYS, POSTGRES_PASSWORD, HOST_API_KEY, ...
+#   (Windows: scripts\docker-check.ps1 builds, starts and smoke-tests the stack)
 #   docker compose exec app python -m ai_tutor create-admin <username>
 #     (or set ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD in .env for the first start)
 #   docker compose exec app python -m ai_tutor make-link test-teacher Priya   → a signed sign-in link
@@ -14,7 +14,9 @@ services:
     environment:
       POSTGRES_DB: tutor
       POSTGRES_USER: tutor
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # The database is only reachable inside this Compose network (no published port). Set your own
+      # POSTGRES_PASSWORD in .env on a real server.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-elsa-local-db}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -31,7 +33,7 @@ services:
         condition: service_healthy
     environment:
       ENVIRONMENT: production
-      DATABASE_URL: postgresql+asyncpg://tutor:${POSTGRES_PASSWORD}@db:5432/tutor
+      DATABASE_URL: postgresql+asyncpg://tutor:${POSTGRES_PASSWORD:-elsa-local-db}@db:5432/tutor
       EVALUATOR: ${EVALUATOR:-gemini}
       GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
       GEMINI_BACKEND: ${GEMINI_BACKEND:-gemini}
@@ -40,7 +42,9 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SCHOOL_TIMEZONE: ${SCHOOL_TIMEZONE:-Asia/Kolkata}
       HOST_API_KEY: ${HOST_API_KEY:-}
-      ENTRY_LINK_SECRET: ${ENTRY_LINK_SECRET:?set ENTRY_LINK_SECRET in .env (32+ random characters)}
+      # Empty = this deployment makes its own key on first start and keeps it in the database.
+      # See it with: docker compose exec app python -m ai_tutor link-secret  (or admin console → Settings)
+      ENTRY_LINK_SECRET: ${ENTRY_LINK_SECRET:-}
       ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       EMBED_ORIGINS: ${EMBED_ORIGINS:-}

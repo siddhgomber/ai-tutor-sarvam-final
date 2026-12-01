@@ -1,4 +1,5 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { useProgress } from '@/hooks/queries';
@@ -9,14 +10,14 @@ import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
 import { HeroCard } from '@/components/ui/Card';
-import { ChartIcon, CheckIcon } from '@/components/ui/Icons';
+import { CheckIcon, ChevronRightIcon, LockIcon, TrendUpIcon } from '@/components/ui/Icons';
 import { Pill } from '@/components/ui/Pill';
 import { SegmentedProgress } from '@/components/ui/Progress';
 import { currentMomentId, doneCount } from '@/features/journey/journeyState';
-import { MomentGlyph } from '@/features/journey/MomentGlyph';
-import { lectureMoments } from '@/features/journey/path';
+import { MomentIcon } from '@/features/journey/MomentIcon';
+import { programmeMoments } from '@/features/journey/path';
 
-/** Screens 16 (progress) and 17 (empty). */
+/** Your progress: every moment's first and latest attempt, or an empty state before the first. */
 export default function ProgressPage() {
   const { data, isPending, error, refetch } = useProgress();
   const back = useBack('/');
@@ -30,12 +31,13 @@ export default function ProgressPage() {
           <LoadingBlock />
         ) : error ? (
           <ErrorBlock error={error} onRetry={retry} />
-        ) : doneCount(data.moments) === 0 ? (
+        ) : !data.moments.some((m) => m.kind !== 'baseline' && m.firstTry) ? (
           <EmptyProgress moments={data.moments} />
         ) : (
           <>
             <ProgressDetails moments={[...data.moments].sort((a, b) => a.order - b.order)} />
             <TrendsCard trends={data.trends} />
+            <Privacy long />
           </>
         )}
       </main>
@@ -68,163 +70,185 @@ function TrendsCard({ trends }: { trends: Trends }) {
   );
 }
 
+function Bar({ results }: { results: boolean[] }) {
+  const correct = results.filter(Boolean).length;
+  return (
+    <span className="flex flex-1 gap-1" aria-hidden="true">
+      {/* A tally: correct responses first, then the ones that needed a fix. */}
+      {Array.from({ length: results.length }, (_, i) => (
+        <span key={i} className={cn('h-3 max-w-[30px] min-w-2 flex-1 rounded-[4px]', i < correct ? 'bg-ok' : 'bg-line')} />
+      ))}
+    </span>
+  );
+}
+
+function Privacy({ long = false }: { long?: boolean }) {
+  return (
+    <p className="mx-auto mt-6 flex w-fit max-w-full items-start gap-2 text-[14.5px] leading-5 font-semibold text-ink">
+      <LockIcon size={16} className="mt-0.5 shrink-0" />
+      <span>{long ? t.progress.privacyLong : t.progress.privacy}</span>
+    </p>
+  );
+}
+
+function Hero({ done, total, children }: { done: number; total: number; children: ReactNode }) {
+  return (
+    <HeroCard className="px-5 pt-4 pb-4">
+      <p className="flex items-baseline gap-2.5">
+        <span className="text-[48px] leading-none font-bold">{done}</span>
+        <span className="text-[18px] font-bold">{t.progress.momentsDone(total)}</span>
+      </p>
+      <SegmentedProgress className="mt-4" segments={Array.from({ length: total }, (_, i) => (i < done ? 'done' : 'idle'))} label={t.moments.doneCount(done, total)} />
+      {children}
+    </HeroCard>
+  );
+}
+
 function EmptyProgress({ moments }: { moments: MomentProgress[] }) {
-  const lectures = lectureMoments(moments);
-  const startId = currentMomentId(lectures) ?? moments[0]?.id ?? '';
-  const startLecture = lectures.findIndex((m) => m.id === startId) + 1;
-  const startHref = `/moments/${startId}/learn`;
+  const list = programmeMoments(moments);
+  const startId = currentMomentId(list) ?? list[0]?.id ?? moments[0]?.id ?? '';
+  const start = moments.find((m) => m.id === startId);
   return (
     <>
-      <HeroCard className="flex flex-col items-center px-6 pt-7 pb-8 text-center">
-        <span className="flex size-14 items-center justify-center rounded-full bg-surface text-action" aria-hidden="true">
-          <ChartIcon size={22} />
-        </span>
-        <h2 className="mt-4 text-[19px] font-bold">{t.progress.emptyTitle}</h2>
-        <p className="mt-2 text-[14px]">{t.progress.emptyBody}</p>
-      </HeroCard>
-      <ButtonLink to={startHref} block className="mt-3">
-        {startLecture > 0 ? t.lecture.start(startLecture) : t.progress.startPractising}
+      <Hero done={0} total={list.length}>
+        <p className="mt-3 text-[15px] leading-[21px] text-ink-2">{t.progress.emptyBar}</p>
+      </Hero>
+      <div className="mt-8 flex justify-center gap-2.5">
+        {list.map((m) => (
+          <MomentIcon key={m.id} icon={m.icon} size={52} />
+        ))}
+      </div>
+      <h2 className="mt-6 text-center text-[24px] font-bold">{t.progress.emptyTitle}</h2>
+      <p className="mx-auto mt-2 max-w-[340px] text-center text-[16px] leading-6 text-ink-2">{t.progress.emptyBody}</p>
+      <ButtonLink to={`/moments/${startId}/learn`} block className="mt-6 gap-1">
+        {start ? t.progress.startMoment(shortTitle(start.title)) : t.progress.startPractising}
+        <ChevronRightIcon size={18} />
       </ButtonLink>
+      <div className="flex-1" />
+      <Privacy />
     </>
   );
 }
 
+/** "Morning Greeting at Drop-off" → "Morning Greeting" for a button. */
+const shortTitle = (title: string) => title.split(/\s+at\s+/i)[0] ?? title;
+
 function ProgressDetails({ moments }: { moments: MomentProgress[] }) {
-  const lectures = lectureMoments(moments);
-  const anytime = moments.filter((m) => m.kind !== 'programme');
-  const done = doneCount(lectures);
+  const list = programmeMoments(moments);
+  const anytime = moments.filter((m) => m.kind === 'anytime' && m.status !== 'locked' && (m.timesPractised > 0 || m.status === 'in_progress' || m.firstTry));
+  const done = doneCount(list);
+  const better = list.some((m) => m.firstTry && m.latest && m.timesPractised > 1 && m.latest.filter(Boolean).length > m.firstTry.filter(Boolean).length);
   return (
     <>
-      <HeroCard className="px-4 pt-2.5 pb-3.5">
-        <p className="flex items-baseline gap-2">
-          <span className="text-[40px] leading-none font-bold">{done}</span>
-          <span className="text-[15px] font-bold">{t.lecture.ofLectures(lectures.length)}</span>
-        </p>
-        <SegmentedProgress
-          className="mt-3"
-          segments={lectures.map((m) => (m.status === 'done' ? 'done' : 'idle'))}
-          label={t.lecture.doneCount(done, lectures.length)}
-        />
-      </HeroCard>
+      <Hero done={done} total={list.length}>
+        {better && (
+          <p className="mt-3 flex items-start gap-2 text-[15.5px] leading-[22px] font-bold text-ok">
+            <TrendUpIcon size={20} className="mt-0.5 shrink-0" />
+            {t.progress.better}
+          </p>
+        )}
+      </Hero>
 
-      <div className="mt-4 flex items-center justify-between gap-2">
-        <h2 className="text-[16px] font-bold">{t.progress.grammarHeading}</h2>
-        <p className="flex items-center gap-3 text-[13px] text-ink-2" aria-hidden="true">
-          <span className="flex items-center gap-1">
-            <span className="size-2.5 rounded-full bg-ok-dot" />
-            {t.progress.correct}
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="size-2.5 rounded-full bg-fix-dot" />
-            {t.progress.toFix}
-          </span>
-        </p>
-      </div>
+      <h2 className="mt-6 text-[20px] font-bold">{t.progress.yourMoments}</h2>
+      <p className="mt-2 flex items-center gap-4 text-[14.5px] text-ink" aria-hidden="true">
+        <span className="flex items-center gap-1.5">
+          <span className="size-3.5 rounded-[3px] bg-ok" />
+          {t.progress.legendCorrect}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-3.5 rounded-[3px] bg-line" />
+          {t.progress.legendFix}
+        </span>
+      </p>
 
       <ul className="mt-3 flex flex-col gap-3">
-        {lectures.map((m, i) => (
-          <MomentRow key={m.id} moment={m} lecture={i + 1} />
+        {list.map((m) => (
+          <MomentCard key={m.id} moment={m} />
         ))}
       </ul>
       {anytime.length > 0 && (
         <>
-          <h2 className="mt-5 text-[16px] font-bold">{t.progress.anytimeHeading}</h2>
+          <h2 className="mt-6 text-[18px] font-bold">{t.progress.anytimeHeading}</h2>
           <ul className="mt-3 flex flex-col gap-3">
             {anytime.map((m) => (
-              <MomentRow key={m.id} moment={m} lecture={null} />
+              <MomentCard key={m.id} moment={m} />
             ))}
           </ul>
         </>
       )}
-      <p className="mt-5 text-center text-[14px] text-ink-2">{t.progress.privacy}</p>
     </>
   );
 }
 
-/** "Lecture 2" above a programme moment's title. */
-function LectureEyebrow({ lecture }: { lecture: number | null }) {
-  if (!lecture) return null;
-  return <span className="block text-[11.5px] leading-[15px] font-extrabold tracking-[0.06em] text-ink-2 uppercase">{t.lecture.name(lecture)}</span>;
-}
-
-const MomentRow = memo(function MomentRow({ moment: m, lecture }: { moment: MomentProgress; lecture: number | null }) {
+const MomentCard = memo(function MomentCard({ moment: m }: { moment: MomentProgress }) {
   if (m.status === 'locked') {
     return (
-      <li className="flex items-center gap-2.5 rounded-[26px] border border-dashed border-line bg-mist py-2 pr-4 pl-2">
-        <MomentGlyph icon={m.icon} size={32} className="opacity-60 grayscale" />
-        <span className="min-w-0 flex-1">
-          <LectureEyebrow lecture={lecture} />
-          <span className="block text-[15.5px] font-semibold text-ink-2">{m.title}</span>
+      <li className="flex items-center gap-3 rounded-card border border-line bg-mist px-4 py-3.5">
+        <MomentIcon icon={m.icon} state="locked" size={46} className="[&>span:last-child]:hidden" />
+        <span className="min-w-0 flex-1 text-[17px] font-semibold text-ink-2">{m.title}</span>
+        <span className="flex items-center gap-1 text-[14.5px] font-semibold text-ink-2">
+          <LockIcon size={14} />
+          {t.progress.locked}
         </span>
-        <span className="text-[13px] font-semibold text-ink-2">{t.progress.locked}</span>
       </li>
     );
   }
 
-  if (m.status !== 'done' || !m.firstTry) {
-    const label = m.status === 'in_progress' ? t.progress.inProgress(m.responsesDone, m.responsesTotal) : t.progress.notStarted;
-    return (
-      <li className="flex items-center gap-2.5 rounded-[26px] border border-line py-2 pr-4 pl-2">
-        <MomentGlyph icon={m.icon} size={32} />
-        <span className="min-w-0 flex-1">
-          <LectureEyebrow lecture={lecture} />
-          <span className="block text-[15.5px] font-bold">{m.title}</span>
-        </span>
-        <Pill tone={m.status === 'in_progress' ? 'sky' : 'mist'} className="text-[13px]">
-          {label}
-        </Pill>
-      </li>
-    );
-  }
+  const attempts = m.timesPractised + (m.status === 'in_progress' ? 1 : 0);
+  const going = m.status === 'in_progress';
+  const finished = Boolean(m.firstTry) && !going;
+  const pill = finished ? (
+    <Pill tone="ok" className="shrink-0 px-3 py-1 text-[14.5px]">
+      <CheckIcon size={14} strokeWidth={3} />
+      {t.moments.done}
+    </Pill>
+  ) : going ? (
+    <Pill tone="sky" className="shrink-0 px-3 py-1 text-[14.5px] text-action">
+      {t.progress.inProgressPill}
+    </Pill>
+  ) : (
+    <Pill tone="mist" className="shrink-0 px-3 py-1 text-[14px]">
+      {t.progress.notStarted}
+    </Pill>
+  );
 
-  const first = m.firstTry.filter(Boolean).length;
-  const latest = m.latest?.filter(Boolean).length ?? first;
-  const compared = m.timesPractised > 1 && m.latest;
-  const delta = latest - first;
-
+  const compared = m.firstTry && m.latest && m.timesPractised > 1;
   return (
-    <li className="rounded-[26px] border border-line px-4 pt-2.5 pb-2.5">
-      <div className="flex items-start justify-between gap-2">
-        <MomentGlyph icon={m.icon} size={32} className="-ml-2" />
+    <li className="rounded-card border border-line bg-surface px-4 pt-3.5 pb-3.5">
+      <div className="flex items-start gap-3">
+        <MomentIcon icon={m.icon} size={46} />
         <div className="min-w-0 flex-1">
-          <LectureEyebrow lecture={lecture} />
-          <h3 className="text-[15.5px] leading-6 font-bold">{m.title}</h3>
-          {compared && <p className="text-[13px] text-ink-2">{t.progress.practised(m.timesPractised)}</p>}
+          <h3 className="text-[17px] leading-6 font-bold">{m.title}</h3>
+          {attempts > 0 && <p className="text-[14.5px] text-ink-2">{t.progress.attempts(attempts)}</p>}
         </div>
-        {compared ? (
-          delta > 0 && (
-            <Pill tone="ok" className="mt-1 text-[13px]">
-              {t.progress.plusCorrect(delta)}
-            </Pill>
-          )
-        ) : (
-          <Pill tone="mist" className="shrink-0 text-[13px] whitespace-nowrap">
-            {t.progress.redoToCompare}
-          </Pill>
-        )}
+        {pill}
       </div>
-      <div className="mt-1.5 space-y-1.5">
-        <DotRow label={t.progress.firstTry} results={m.firstTry} highlight={!compared} />
-        {compared && m.latest && <DotRow label={t.progress.latest} results={m.latest} highlight />}
-      </div>
+      {m.firstTry && (
+        <div className="mt-3 space-y-2.5">
+          <AttemptRow label={t.progress.firstAttempt} results={m.firstTry} />
+          {compared && m.latest ? (
+            <AttemptRow label={t.progress.latestAttempt} results={m.latest} latest />
+          ) : (
+            !going && (
+              <Link viewTransition to={`/moments/${m.id}/summary`} className="block text-right text-[15px] font-bold text-action hover:underline">
+                {t.progress.redoForLatest}
+              </Link>
+            )
+          )}
+        </div>
+      )}
+      {going && <p className="mt-2 pl-[58px] text-[15px] text-ink-2">{t.progress.inProgressRow(m.responsesDone + 1, m.responsesTotal, !m.firstTry)}</p>}
     </li>
   );
 });
 
-function DotRow({ label, results, highlight }: { label: string; results: boolean[]; highlight: boolean }) {
+function AttemptRow({ label, results, latest = false }: { label: string; results: boolean[]; latest?: boolean }) {
   const correct = results.filter(Boolean).length;
   return (
     <div className="flex items-center gap-3" role="img" aria-label={t.progress.dotsA11y(label, correct, results.length)}>
-      <span className={cn('w-[72px] shrink-0 text-[14.5px]', highlight ? 'font-bold text-action' : 'text-ink')}>{label}</span>
-      <span className="flex flex-1 flex-wrap gap-1">
-        {/* A tally: correct lines first, then the ones to fix. */}
-        {Array.from({ length: results.length }, (_, i) => (
-          <span key={i} className={cn('size-[13px] rounded-full', i < correct ? 'bg-ok-dot' : 'bg-fix-dot')} />
-        ))}
-      </span>
-      <span className={cn('text-[14.5px] font-bold', highlight ? 'text-action' : 'text-ink')}>
-        {correct}/{results.length}
-      </span>
+      <span className={cn('w-[116px] shrink-0 text-[15px]', latest ? 'font-semibold text-action' : 'text-ink')}>{label}</span>
+      <Bar results={results} />
+      <span className={cn('shrink-0 text-[15px] font-semibold', latest ? 'text-action' : 'text-ink')}>{t.progress.nCorrect(correct, results.length)}</span>
     </div>
   );
 }

@@ -70,6 +70,8 @@ export default function Settings() {
 
         <NudgePanel />
 
+        <LinkKeyPanel />
+
         <Panel title="Change your password">
           <form onSubmit={submit(() => changePw.mutate())} className="flex flex-col gap-4">
             <Field label="Current password">{(id) => <TextInput id={id} type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />}</Field>
@@ -117,6 +119,59 @@ export default function Settings() {
         onClose={() => setRemoving(null)}
       />
     </>
+  );
+}
+
+const LINK_SOURCE: Record<'env' | 'generated' | 'none', string> = {
+  env: 'Set by ENTRY_LINK_SECRET on the server.',
+  generated: 'Made by this deployment on its first start and kept in the database. Restarts keep it.',
+  none: 'Development mode: unsigned links are accepted, so there is no key.',
+};
+
+/** The key Buddy's World signs /in links with. Revealing it is audit-logged. */
+function LinkKeyPanel() {
+  const toast = useToasts((s) => s.push);
+  const info = useQuery({ queryKey: adminKeys.linkSecret, queryFn: adminApi.linkSecret });
+  const [secret, setSecret] = useState<string | null>(null);
+  const reveal = useMutation({
+    mutationFn: adminApi.revealLinkSecret,
+    onSuccess: (d) => setSecret(d.secret ?? null),
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const copy = () => {
+    if (!secret) return;
+    void navigator.clipboard.writeText(secret).then(
+      () => toast('Key copied'),
+      () => toast('Couldn’t copy. Select the key and copy it by hand.', 'error'),
+    );
+  };
+  return (
+    <Panel title="Buddy’s World link key">
+      {info.isPending ? (
+        <Loading />
+      ) : info.error ? (
+        <ErrorBox error={info.error} />
+      ) : (
+        <>
+          <p className="text-[14.5px] text-ink-2">
+            Buddy’s World signs each ELSA link with this key (docs/HOST-INTEGRATION.md). Give it to their server team only; never put it in the app.
+          </p>
+          <p className="mt-2 text-[14px] font-semibold text-ink">{LINK_SOURCE[info.data.source]}</p>
+          {info.data.source !== 'none' &&
+            (secret ? (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <code className="min-w-0 flex-1 break-all rounded-xl bg-mist px-3 py-2 text-[13px]" aria-label="Link key">{secret}</code>
+                <Button size="sm" variant="outline" onClick={copy}>Copy</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSecret(null)}>Hide</Button>
+              </div>
+            ) : (
+              <Button className="mt-4" size="md" variant="outline" disabled={reveal.isPending} onClick={() => reveal.mutate()}>
+                Show key
+              </Button>
+            ))}
+        </>
+      )}
+    </Panel>
   );
 }
 

@@ -361,10 +361,25 @@ class Journey:
                 )
             return items
 
+        def went_well(run: Run) -> list[str]:
+            """What went well: the first things her replies did right, without repeats (at most two)."""
+            view, seen = RunView(run), []
+            for t in prog.run_turns(m, run):
+                for p in (f.positives if (f := view.first(t.id)) else []) or []:
+                    if p and p not in seen:
+                        seen.append(p)
+            return seen[:2]
+
+        grammar = self.grammar(m, latest)
         return SummaryOut(
             moment_id=m.id,
             title=m.title,
             first_completion=first_completion,
+            attempt=len(previous) + 1,
+            correct=sum(grammar),
+            total=len(grammar),
+            previous_correct=sum(self.grammar(m, previous[-1])) if previous else None,
+            went_well=went_well(latest),
             unlocked=unlocked,
             next_moment_id=nxt.id if nxt else None,
             practise=fixes(latest),

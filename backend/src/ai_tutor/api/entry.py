@@ -36,10 +36,11 @@ async def enter(
     sig: str | None = None,
 ) -> Response:
     limit(request, "entry", client_ip(request))
-    settings = state(request).settings
-    if settings.entry_link_secret:
+    st = state(request)
+    settings = st.settings
+    if st.link_secret:
         problem = entry_problem(
-            settings.entry_link_secret,
+            st.link_secret,
             uid or "",
             name or "",
             centre or None,

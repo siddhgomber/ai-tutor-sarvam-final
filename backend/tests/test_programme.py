@@ -229,9 +229,9 @@ def test_story_socket(app_client: TestClient) -> None:
 def test_certificate_after_fifteen_days_and_every_moment(app_client: TestClient, settings: Settings) -> None:
     enter(app_client)
     cert = app_client.get("/api/tutor/certificate").json()
-    assert cert["earned"] is False and cert["daysNeeded"] == 15 and len(cert["momentsLeft"]) == 4
+    assert cert["earned"] is False and cert["daysNeeded"] == 15 and len(cert["momentsLeft"]) == 5
     add_days(settings, "teacher-1", past_days(15))
-    for m in ("morning-greeting", "pickup-update", "parent-meeting", "upset-parent"):
+    for m in ("morning-greeting", "pickup-update", "parent-meeting", "upset-parent", "admission-tour"):
         play_through(app_client, m)
     cert = app_client.get("/api/tutor/certificate").json()
     assert cert["earned"] is True and cert["name"] == "Priya Sharma" and cert["momentsLeft"] == []

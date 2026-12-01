@@ -207,6 +207,9 @@ export type ReplyOutcome = 'all' | 'fix' | 'clean';
 export const NudgeSettingsSchema = z.object({ encouragement: z.string(), holidays: z.array(z.string()) });
 export type NudgeSettings = z.infer<typeof NudgeSettingsSchema>;
 
+export const LinkSecretSchema = z.object({ source: z.enum(['env', 'generated', 'none']), secret: z.optional(z.nullable(z.string())) });
+export type LinkSecret = z.infer<typeof LinkSecretSchema>;
+
 export const adminApi = {
   login: (username: string, password: string) => call('/login', AdminMeSchema, json('POST', { username, password })),
   logout: () => call('/logout', z.undefined(), json('POST')),
@@ -243,4 +246,7 @@ export const adminApi = {
 
   nudgeSettings: () => call('/nudge-settings', NudgeSettingsSchema),
   saveNudgeSettings: (s: NudgeSettings) => call('/nudge-settings', NudgeSettingsSchema, json('PUT', s)),
+
+  linkSecret: () => call('/link-secret', LinkSecretSchema),
+  revealLinkSecret: () => call('/link-secret/reveal', LinkSecretSchema, json('POST')),
 };

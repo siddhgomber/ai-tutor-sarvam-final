@@ -10,7 +10,7 @@ import { ButtonLink } from '@/components/ui/Button';
 import { ParentBubble, UserBubble } from '@/features/conversation/ChatBubbles';
 import type { JustFinishedState } from '@/features/conversation/useConversation';
 
-/** Screen 11: the whole conversation after the last line, then on to the summary. */
+/** The whole conversation after the last line (fixes folded under her words), then the summary. */
 export default function ChatPage() {
   const { momentId = '' } = useParams();
   const moment = useMoment(momentId);
@@ -19,6 +19,11 @@ export default function ChatPage() {
   const back = useBack(`/moments/${momentId}/summary`);
 
   const title = moment.data?.title ?? '';
+  const turns = moment.data ? (run.data ? moment.data.turns.filter((x) => run.data?.turnIds.includes(x.id)) : moment.data.turns) : [];
+  const replies = run.data?.replies ?? [];
+  const fixes = replies.filter((r) => r.feedback.fix).length;
+  // The first fix is open, so she sees what a fix looks like; the rest fold away.
+  const firstFix = replies.find((r) => r.feedback.fix)?.turnId;
   const error = moment.error ?? run.error;
 
   return (
@@ -30,22 +35,21 @@ export default function ChatPage() {
         <ErrorBlock error={error} onRetry={() => void Promise.all([moment.refetch(), run.refetch()])} />
       ) : (
         <>
-          <main className="flex-1 bg-mist pb-6">
-            <h2 className="border-b border-line bg-surface px-5 py-3.5 text-[14.5px] font-bold">{t.chat.title(moment.data.character.name)}</h2>
-            <div className="px-4 pt-4">
-            <p className="mx-4 rounded-[26px] border border-line bg-surface px-5 py-2.5 text-center text-[13.5px] leading-5 text-ink-2">
+          <main className="flex-1 px-5 pt-4 pb-6">
+            <h2 className="text-[22px] leading-7 font-bold">{t.chat.title(moment.data.character.name)}</h2>
+            {replies.length > 0 && <p className="mt-0.5 text-[15.5px] text-ink-2">{t.chat.stats(replies.length, replies.length - fixes, fixes)}</p>}
+            <p className="mt-4 rounded-card bg-mist px-4 py-3 text-[15px] leading-[22px] text-ink-2">
               <b className="font-bold text-ink">{t.chat.scene}</b> {moment.data.scene}
             </p>
-            <ol className="mt-5 flex flex-col gap-3">
-              {(run.data ? moment.data.turns.filter((x) => run.data?.turnIds.includes(x.id)) : moment.data.turns).map((turn) => {
+            <ol className="mt-4 flex flex-col gap-3">
+              {turns.map((turn) => {
                 const reply = run.data?.replies.find((r) => r.turnId === turn.id);
                 return [
-                  <ParentBubble key={`${turn.id}-p`} character={moment.data.character} text={turn.parentLine} speechId={`final:${turn.id}`} showSpeaker={false} />,
-                  reply ? <UserBubble key={`${turn.id}-r`} reply={reply} /> : null,
+                  <ParentBubble key={`${turn.id}-p`} character={moment.data.character} text={turn.parentLine} speechId={`final:${turn.id}`} />,
+                  reply ? <UserBubble key={`${turn.id}-r`} reply={reply} defaultOpen={reply.turnId === firstFix} /> : null,
                 ];
               })}
             </ol>
-            </div>
           </main>
           <ScreenFooter className="border-t border-line">
             <ButtonLink to={`/moments/${momentId}/summary`} state={justFinished ? { justFinished: true } : undefined} replace={justFinished} block>
