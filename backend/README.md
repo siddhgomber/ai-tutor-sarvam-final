@@ -17,7 +17,7 @@ ends. Only transcripts, feedback and the private signals are saved.
   activity start/end, input transcription). On Stop, Gemini answers through a `give_feedback`
   tool call (about 1 s), which is validated and stored like any reply. If Live is unreachable or
   slow, the recorded audio goes to the regular evaluator instead — results are never invented.
-- **Voice** — `POST /api/tutor/voice`: parent lines (voice `Kore`) and model replies / grammar
+- **Voice** — `POST /api/tutor/voice`: parent lines (voice `Kore`; fathers and "Mr. …" use `Charon`) and model replies / grammar
   fixes (voice `Aoede`) performed by Gemini Live, checked word for word, cached on disk as WAV and
   pre-recorded at startup. Only text the app shows that learner can be voiced.
 - **Self-test** — `ai-tutor audio-check` voices two lines and streams one through the listener
@@ -65,7 +65,7 @@ Or just run `python run.py` from the repo root.
 | `GEMINI_EVAL_MODEL` | `gemini-flash-latest,gemini-flash-lite-latest` | fallback checker; a comma-separated chain tried in order, so a model whose daily quota is used up (free tier) hands over to the next |
 | `GEMINI_LIVE_MODEL` | `gemini-3.8-live` | realtime listening and the voices |
 | `LIVE_LISTEN` / `VOICE_ENABLED` | `true` / `true` | realtime listening / Gemini voice (else upload + browser voice) |
-| `PARENT_VOICE` / `COACH_VOICE` | `Kore` / `Aoede` | Gemini prebuilt voices |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | `Kore` / `Charon` / `Aoede` | Gemini prebuilt voices. A parent whose name or role says father, dad, uncle, grandfather or "Mr." uses `PARENT_VOICE_MALE`. |
 | `VOICE_CACHE_DIR` / `VOICE_PREWARM` | `backend/data/voice` / `true` | WAV cache; record every line at startup |
 | `MAX_LISTEN_SECONDS` / `VOICE_RATE_PER_MINUTE` | 60 / 60 | longest streamed reply; voice requests per learner |
 | `MAX_STORY_SECONDS` | 120 | longest "Tell me what happened" |

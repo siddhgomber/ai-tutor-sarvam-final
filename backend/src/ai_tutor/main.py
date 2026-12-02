@@ -106,6 +106,7 @@ def create_app(
             synth,
             settings.voice_cache_dir,
             parent_voice=settings.parent_voice,
+            parent_voice_male=settings.parent_voice_male,
             coach_voice=settings.coach_voice,
             model_tag=settings.gemini_live_model,
         ),

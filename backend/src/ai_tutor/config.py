@@ -47,8 +47,9 @@ class Settings(BaseSettings):
     # Realtime audio (Gemini Live, native audio — same model and voices as the Live tutor)
     gemini_live_model: str = "gemini-3.8-live"
     voice_enabled: bool = True  # parent/coach lines spoken by Gemini (else the browser's voice)
-    parent_voice: str = "Kore"
-    coach_voice: str = "Aoede"
+    parent_voice: str = "Kore"  # mothers and other parents
+    parent_voice_male: str = "Charon"  # fathers, "Mr. …" (from the character's name or role)
+    coach_voice: str = "Aoede"  # ELSA, and the teacher's model answers
     voice_cache_dir: Path = BACKEND_DIR / "data" / "voice"
     voice_prewarm: bool = True  # synthesise every published line in the background at startup
     voice_rate_per_minute: int = 60

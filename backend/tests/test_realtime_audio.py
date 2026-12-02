@@ -181,6 +181,23 @@ def test_voice_speaks_known_lines_only_and_caches(audio_client: TestClient, synt
     assert audio_client.post("/api/tutor/voice", json={"text": "x" * 401}, headers=CSRF).status_code == 422
     assert audio_client.post("/api/tutor/voice", json={"text": line}).status_code == 403  # CSRF header
 
+    # A father speaks with the male voice; mothers keep theirs.
+    father = audio_client.get("/api/tutor/moments/pickup-update").json()
+    assert father["character"]["name"] == "Kabir’s father"
+    first = father["turns"][0]["parentLine"]
+    assert audio_client.post("/api/tutor/voice", json={"text": first}, headers=CSRF).status_code == 200
+    assert synth.calls[-1][1].voice == "Charon"
+
+
+def test_male_parents_are_recognised() -> None:
+    from ai_tutor.services.voice import is_male_character
+
+    for name in ("Kabir’s father", "Mr. Mehta", "Meera's father"):
+        assert is_male_character(name)
+    assert is_male_character("Asha", "Grandfather")
+    for name in ("Ria’s mother", "Mrs. Rao", "Dev’s mother", "Ms. Iyer"):
+        assert not is_male_character(name)
+
 
 def test_voice_allows_own_grammar_fixes(audio_client: TestClient) -> None:
     r = audio_client.post(

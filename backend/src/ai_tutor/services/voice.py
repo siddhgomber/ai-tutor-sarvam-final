@@ -30,6 +30,20 @@ from .content import published_moments
 from .keys import Candidate, KeyPool
 
 CACHE_VERSION = "1"  # bump to re-record everything (e.g. after a prompt change)
+
+# A parent who is a man speaks with the male voice: fathers, uncles, grandfathers, "Mr. Mehta".
+_MALE_WORDS = {
+    *("father", "dad", "daddy", "papa", "uncle", "brother", "mr", "sir"),
+    *("grandfather", "grandpa", "nana", "dada"),  # nana / dada: grandfathers in Indian English
+}
+
+
+def is_male_character(name: str, role: str = "") -> bool:
+    """From the character's name or role ("Kabir’s father", "Mr. Mehta"); everyone else keeps the default voice."""
+    words = {w.strip(".,;:()").lower() for w in f"{name} {role}".replace("’", " ").replace("'", " ").split()}
+    return bool(words & _MALE_WORDS)
+
+
 ACCEPT = 0.9  # letter similarity for a take to be used straight away
 FALLBACK_ACCEPT = 0.75  # the best of all takes is still used above this
 TRANSCRIPT_GRACE = 0.8  # seconds to wait for transcript text once the audio is complete
@@ -183,11 +197,13 @@ class VoiceService:
         parent_voice: str,
         coach_voice: str,
         model_tag: str,
+        parent_voice_male: str | None = None,
         concurrency: int = 2,
     ) -> None:
         self.synth = synth
         self.cache_dir = cache_dir
         self.parent_voice = parent_voice
+        self.parent_voice_male = parent_voice_male or parent_voice
         self.coach_voice = coach_voice
         self.model_tag = model_tag
         self._locks: dict[str, asyncio.Lock] = {}
@@ -208,8 +224,9 @@ class VoiceService:
         if m.kind == "baseline":  # the first chat is ELSA herself
             return VoiceProfile(self.coach_voice, "ELSA, a warm, encouraging English coach meeting a teacher")
         tone = self.TONES.get(level, self.TONES[1])
+        male = is_male_character(m.character_name, m.character_role or "")
         return VoiceProfile(
-            self.parent_voice,
+            self.parent_voice_male if male else self.parent_voice,
             f"{m.character_name}, an Indian parent talking to their child's preschool teacher — {tone}",
         )
 
