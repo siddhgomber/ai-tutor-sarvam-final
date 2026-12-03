@@ -27,13 +27,6 @@ describe('content/moments.json', () => {
 });
 
 describe('mock tutor API', () => {
-  it('starts in quiet mode (typing first) until she turns it off', async () => {
-    const a = api();
-    expect((await a.getPreferences()).quietMode).toBe(true);
-    await a.savePreferences({ quietMode: false });
-    expect((await a.getPreferences()).quietMode).toBe(false);
-  });
-
   it('asks for consent first', async () => {
     const a = api({ onboarded: false });
     expect((await a.getHome()).consented).toBe(false);
@@ -118,13 +111,6 @@ describe('mock tutor API', () => {
     const reply = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: 'uh' });
     expect(reply.feedback.heard).toBe(false);
     await expect(a.advance('morning-greeting')).rejects.toBeInstanceOf(ApiError);
-  });
-
-  it('typed replies are evaluated as typed', async () => {
-    const a = api();
-    await a.startRun('morning-greeting');
-    const reply = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: 'Good morning, she will settle in.', typed: true });
-    expect(reply).toMatchObject({ typed: true, feedback: { heard: true } });
   });
 
   it('stories remove names and count as a practice day', async () => {

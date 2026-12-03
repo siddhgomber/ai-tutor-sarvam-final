@@ -103,7 +103,6 @@ def test_onboarding_home_and_baseline(app_client: TestClient, settings: Settings
         headers=CSRF,
     )
     assert r.json() == {
-        "quietMode": True,  # typing first until she turns it off
         "nudgeTime": None,
         "hardestMomentId": "upset-parent",
         "consented": True,
@@ -162,8 +161,8 @@ def test_moments_open_in_order_not_by_day(app_client: TestClient, settings: Sett
 
 def test_preferences(app_client: TestClient) -> None:
     enter(app_client)
-    r = app_client.put("/api/tutor/preferences", json={"quietMode": True, "nudgeTime": "13:30"}, headers=CSRF)
-    assert r.json()["quietMode"] is True and r.json()["nudgeTime"] == "13:30"
+    r = app_client.put("/api/tutor/preferences", json={"nudgeTime": "13:30"}, headers=CSRF)
+    assert r.json()["nudgeTime"] == "13:30" and "quietMode" not in r.json()
     assert app_client.put("/api/tutor/preferences", json={"nudgeTime": "25:00"}, headers=CSRF).status_code == 422
     r = app_client.put("/api/tutor/preferences", json={"clearNudge": True}, headers=CSRF)
     assert r.json()["nudgeTime"] is None

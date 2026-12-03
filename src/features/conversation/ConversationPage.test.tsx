@@ -29,14 +29,6 @@ beforeEach(() => {
   micOutcome = 'recording';
 });
 
-/** Typing (FR-16): offered when the microphone is off, and in quiet mode. */
-async function openTyping(user: ReturnType<typeof userEvent.setup>) {
-  micOutcome = 'denied';
-  await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
-  await user.click(await screen.findByRole('button', { name: 'Type instead' }));
-  micOutcome = 'recording';
-}
-
 async function speak(user: ReturnType<typeof userEvent.setup>, transcript: string | null) {
   nextTranscript = transcript;
   await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
@@ -109,6 +101,7 @@ describe('Conversation', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Microphone is off');
     expect(screen.getByText('Your place is saved')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start speaking your reply' })).toBeDisabled();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument(); // no typing fallback
   });
 
   it('"Show chat" shows the whole conversation, each fix folded under her line', async () => {
@@ -167,26 +160,10 @@ describe('Conversation', () => {
     expect(screen.getByText('correct')).toBeInTheDocument();
   });
 
-  it('typing fallback: type a reply instead of speaking, with a grammar tip', async () => {
-    const user = userEvent.setup();
-    renderRoute('/moments/morning-greeting');
-    await openTyping(user);
-    await user.type(screen.getByRole('textbox', { name: 'Type your reply' }), 'Good morning. Don’t worry, she settle quickly.');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
-    expect(screen.getByText(/Use “will” for something that happens later/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
-  });
-
   it('notices several slips at once and sorts them by category', async () => {
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');
-    await openTyping(user);
-    await user.type(
-      screen.getByRole('textbox', { name: 'Type your reply' }),
-      'Don’t worry, she settle quickly. She have many friends and he like the songs.',
-    );
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await speak(user, 'Don’t worry, she settle quickly. She have many friends and he like the songs.');
     expect(await screen.findByRole('heading', { name: '3 grammar fixes' })).toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Grammar fix' });
     // One group per kind of slip, each slip with its own one-change fix.
@@ -206,9 +183,7 @@ describe('Conversation', () => {
   it('after “Say it again”, highlights what she fixed and the summary lists it', async () => {
     const user = userEvent.setup();
     const { router } = renderRoute('/moments/morning-greeting');
-    await openTyping(user);
-    await user.type(screen.getByRole('textbox', { name: 'Type your reply' }), 'Don’t worry, she settle quickly.');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await speak(user, 'Don’t worry, she settle quickly.');
     expect(await screen.findByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
     // Mistakes are marked in her words, never struck out.
     const card = screen.getByRole('region', { name: 'Grammar fix' });
@@ -216,10 +191,7 @@ describe('Conversation', () => {
     expect(screen.getByRole('list', { name: 'Conversation so far' })).toHaveTextContent('(mistake: settle)');
 
     await user.click(within(card).getByRole('button', { name: 'Say it again' }));
-    const box = await screen.findByRole('textbox', { name: 'Type your reply' });
-    await user.clear(box);
-    await user.type(box, 'Don’t worry, she will settle in quickly.');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await speak(user, 'Don’t worry, she will settle in quickly.');
     expect(await screen.findByText(/You fixed it: “will”/)).toBeInTheDocument();
     const marks = [...screen.getByRole('list', { name: 'Conversation so far' }).querySelectorAll('mark')].map((m) => m.textContent);
     expect(marks).toContain('(improved: will)');
@@ -228,7 +200,7 @@ describe('Conversation', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     for (let i = 2; i <= 5; i++) {
       await screen.findByText(`Response ${i} of 5`);
-      await user.type(await screen.findByRole('textbox', { name: 'Type your reply' }), 'Thank you ma’am, I will check today itself.{Enter}');
+      await speak(user, 'Thank you ma’am, I will check today itself.');
       await user.click(await screen.findByRole('button', { name: 'Continue' }));
     }
     await act(async () => {
@@ -237,21 +209,6 @@ describe('Conversation', () => {
     const improved = await screen.findByRole('region', { name: 'You improved' });
     expect(improved).toHaveTextContent(/On another try\s*Don’t worry, she \(mistake: settle\) quickly\./);
     expect(improved).toHaveTextContent(/This time\s*Don’t worry, she \(improved: will\) settle in quickly\./);
-  });
-
-  it('typing works from the keyboard: the box takes the cursor, Enter sends, focus lands on the feedback', async () => {
-    const user = userEvent.setup();
-    renderRoute('/moments/morning-greeting');
-    await openTyping(user);
-    const box = await screen.findByRole('textbox', { name: 'Type your reply' });
-    expect(box).toHaveFocus();
-    await user.keyboard('Don’t worry, she settle quickly.{Shift>}{Enter}{/Shift}');
-    expect(box).toHaveValue('Don’t worry, she settle quickly.\n'); // Shift+Enter: a new line
-    await user.keyboard('{Enter}');
-    const card = await screen.findByRole('region', { name: 'Grammar fix' });
-    expect(card).toHaveFocus();
-    await user.click(within(card).getByRole('button', { name: 'Say it again' }));
-    expect(await screen.findByRole('textbox', { name: 'Type your reply' })).toHaveFocus();
   });
 
   it('the first chat never shows marks and returns home at the end', async () => {

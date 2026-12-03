@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn';
 import { onThemeChange, setThemePref, themePref, type ThemePref } from '@/lib/theme';
 import { avatar3dPref, canDraw3d, setAvatar3dPref } from '@/lib/avatar3d';
 
-/** Her preferences (FR-2, FR-16, FR-31), the privacy promises, and delete my data (FR-39). */
+/** Her preferences (FR-2, FR-31), the privacy promises, and delete my data (FR-39). */
 export default function SettingsPage() {
   const prefs = usePreferences();
   const progress = useProgress();
@@ -48,13 +48,6 @@ export default function SettingsPage() {
 
             <Section title={t.settings.practiceTitle}>
               <div className="divide-y divide-line">
-                <Toggle
-                  label={t.settings.quietMode}
-                  help={t.settings.quietModeHelp}
-                  checked={prefs.data.quietMode}
-                  disabled={save.isPending}
-                  onChange={(on) => save.mutate({ quietMode: on })}
-                />
                 <div className="py-3">
                   <label htmlFor={timeId} className="block text-[16px] font-bold">
                     {t.settings.nudge}

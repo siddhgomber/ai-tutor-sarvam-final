@@ -291,14 +291,12 @@ class HomeOut(Camel):
 
 
 class PreferencesOut(Camel):
-    quiet_mode: bool
     nudge_time: str | None
     hardest_moment_id: str | None
     consented: bool
 
 
 class PreferencesIn(Camel):
-    quiet_mode: bool | None = None
     nudge_time: str | None = Field(default=None, pattern=HHMM)
     clear_nudge: bool = False
     hardest_moment_id: str | None = Field(default=None, max_length=64)

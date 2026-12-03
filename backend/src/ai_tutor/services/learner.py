@@ -120,7 +120,6 @@ def _start_of_today(tz: str) -> datetime:
 
 def preferences(learner: Learner) -> PreferencesOut:
     return PreferencesOut(
-        quiet_mode=learner.quiet_mode,
         nudge_time=learner.nudge_time,
         hardest_moment_id=learner.hardest_moment_id,
         consented=learner.consented_at is not None,
@@ -144,8 +143,6 @@ async def update_preferences(db: AsyncSession, learner: Learner, body: Preferenc
     if body.hardest_moment_id is not None:
         await _check_moment(db, body.hardest_moment_id or None)
         learner.hardest_moment_id = body.hardest_moment_id or None
-    if body.quiet_mode is not None:
-        learner.quiet_mode = body.quiet_mode
     if body.clear_nudge:
         learner.nudge_time = None
     elif body.nudge_time is not None:

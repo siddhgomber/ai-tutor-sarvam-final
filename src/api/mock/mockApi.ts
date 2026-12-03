@@ -51,7 +51,6 @@ type StoredRun = z.infer<typeof StoredRunSchema>;
 const MockStateSchema = z.object({
   runs: z.record(z.string(), z.array(StoredRunSchema)),
   consented: z.boolean(),
-  quietMode: z.boolean(),
   nudgeTime: z.nullable(z.string()),
   hardestMomentId: z.nullable(z.string()),
   practiceDays: z.array(z.string()),
@@ -66,7 +65,6 @@ type MockState = z.infer<typeof MockStateSchema>;
 const emptyState = (): MockState => ({
   runs: {},
   consented: false,
-  quietMode: true,
   nudgeTime: null,
   hardestMomentId: null,
   practiceDays: [],
@@ -356,7 +354,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
 
     async savePreferences(update) {
       const state = load();
-      if (update.quietMode !== undefined) state.quietMode = update.quietMode;
       if (update.clearNudge) state.nudgeTime = null;
       else if (update.nudgeTime) state.nudgeTime = update.nudgeTime;
       if (update.hardestMomentId !== undefined) state.hardestMomentId = update.hardestMomentId || null;
@@ -370,7 +367,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       save({
         ...fresh,
         consented: state.consented,
-        quietMode: state.quietMode,
         nudgeTime: state.nudgeTime,
         hardestMomentId: state.hardestMomentId,
         runs: baseline ? { [baseline.id]: runsOf(state, baseline.id) } : {},
@@ -436,7 +432,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       const turn = runTurns(m, run)[Math.min(run.turnIndex, runTurns(m, run).length - 1)];
       if (!turn || turn.id !== input.turnId) throw new ApiError('That line is no longer current', 409, 'conflict');
       // No speech-to-text in this browser: pretend the scripted demo line was said.
-      const transcript = input.transcript?.trim() || (input.typed ? '' : turn.demoReply);
+      const transcript = input.transcript?.trim() || turn.demoReply;
       const feedback = evaluateReply(turn, transcript, m.possessive === 'his' ? 'his' : 'her');
       const previous = run.replies.find((r) => r.turnId === turn.id);
       const reply: Reply = {
@@ -445,7 +441,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         transcript,
         feedback,
         attempt: (previous?.attempt ?? 0) + 1,
-        typed: Boolean(input.typed),
         // After "Say it again": what she fixed since her last try at this line.
         improved: previous?.feedback.fix ? improvedWords(previous.transcript, slipsOf(previous.feedback), transcript) : [],
       };
@@ -699,7 +694,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
 
   function prefsOf(state: MockState): Preferences {
     return {
-      quietMode: state.quietMode,
       nudgeTime: state.nudgeTime,
       hardestMomentId: state.hardestMomentId,
       consented: state.consented,

@@ -68,10 +68,8 @@ describe('Settings', () => {
     const user = userEvent.setup();
     const api = testApi();
     renderRoute('/settings', api);
-    const quiet = await screen.findByRole('switch', { name: 'Quiet mode' });
-    await user.click(quiet);
-    expect(await screen.findByRole('switch', { name: 'Quiet mode' })).toHaveAttribute('aria-checked', 'true');
-    expect((await api.getPreferences()).quietMode).toBe(true);
+    await user.click(await screen.findByRole('button', { name: /After lunch/ }));
+    await vi.waitFor(async () => expect((await api.getPreferences()).nudgeTime).toBe('13:30'));
 
     await user.click(screen.getByRole('button', { name: 'Delete my data' }));
     const dialog = screen.getByRole('dialog', { hidden: true });

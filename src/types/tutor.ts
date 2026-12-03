@@ -262,7 +262,6 @@ export const HomeSchema = z.object({
 export type Home = z.infer<typeof HomeSchema>;
 
 export const PreferencesSchema = z.object({
-  quietMode: z.boolean(),
   nudgeTime: z.nullable(z.string()),
   hardestMomentId: z.nullable(z.string()),
   consented: z.boolean(),
@@ -270,7 +269,6 @@ export const PreferencesSchema = z.object({
 export type Preferences = z.infer<typeof PreferencesSchema>;
 
 export interface PreferencesUpdate {
-  quietMode?: boolean;
   nudgeTime?: string;
   clearNudge?: boolean;
   hardestMomentId?: string;

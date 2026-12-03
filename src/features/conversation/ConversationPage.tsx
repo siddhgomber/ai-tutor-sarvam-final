@@ -72,10 +72,7 @@ export default function ConversationPage() {
   const waiting = phase === 'turn' || phase === 'not-heard' || phase === 'requesting';
   const responseLabel = t.conversation.responseOf(position, total);
   const showStage = !chat && phase !== 'feedback';
-  const sayAgain = () => {
-    c.sayItAgain();
-    if (c.typing) requestTypingFocus();
-  };
+  const sayAgain = c.sayItAgain;
   const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
@@ -176,25 +173,14 @@ export default function ConversationPage() {
             <div className="mt-[8.6px] flex flex-col items-start gap-3">
               {offline ? (
                 <OfflineCard position={position} onRetry={() => void c.startRecording()} />
-              ) : micOff && !c.typing ? (
-                <MicOffCard
-                  onRetry={() => void c.startRecording()}
-                  onType={() => {
-                    c.setTyping(true);
-                    requestTypingFocus();
-                  }}
-                />
+              ) : micOff ? (
+                <MicOffCard onRetry={() => void c.startRecording()} />
+              ) : phase === 'not-heard' ? (
+                <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
               ) : (
-                <>
-                  {phase === 'not-heard' ? (
-                    <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
-                  ) : c.typing ? null : (
-                    <div className="w-full">
-                      <HintPanel key={turn.id} hint={turn.hint} turnId={turn.id} redo={run.runNumber > 1 && !c.isBaseline} onReveal={setFullAnswer} />
-                    </div>
-                  )}
-                  {c.typing && <TypingBox key={turn.id} onSend={c.sendTyped} />}
-                </>
+                <div className="w-full">
+                  <HintPanel key={turn.id} hint={turn.hint} turnId={turn.id} redo={run.runNumber > 1 && !c.isBaseline} onReveal={setFullAnswer} />
+                </div>
               )}
             </div>
           )}
@@ -262,15 +248,12 @@ function OfflineCard({ position, onRetry }: { position: number; onRetry: () => v
   );
 }
 
-function MicOffCard({ onRetry, onType }: { onRetry: () => void; onType: () => void }) {
+function MicOffCard({ onRetry }: { onRetry: () => void }) {
   return (
     <Notice tone="white" icon={<MicOffIcon size={20} />} title={t.conversation.micOffTitle} body={t.conversation.micOffBody} alert>
       <Button block className="mt-[12.4px] h-[47.7px] text-[16px]" onClick={onRetry}>
         {t.conversation.openSettings}
       </Button>
-      <button type="button" onClick={onType} className="sr-only focus:not-sr-only focus:mt-2 focus:block focus:w-full focus:text-center focus:text-[15px] focus:font-bold focus:text-action">
-        {t.conversation.typeInstead}
-      </button>
     </Notice>
   );
 }
@@ -364,10 +347,7 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={() => {
-              if (c.typing) requestTypingFocus(); // the next line's reply box takes the cursor
-              c.goOn();
-            }}
+            onClick={c.goOn}
             disabled={c.advancing}
             aria-busy={c.advancing}
             className="flex h-[55.4px] w-[164.6px] items-center justify-center gap-[10px] rounded-full bg-action pl-[2px] text-[18px] font-bold text-on-action hover:bg-action-strong disabled:opacity-60"
@@ -406,7 +386,7 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
         {MIC}
       </BigMic>
     );
-  } else if (micOff && !c.typing) {
+  } else if (micOff) {
     title = t.conversation.placeSaved;
     sub = t.conversation.micOffFooter;
     main = (
@@ -426,34 +406,16 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
     // With the chat open the conversation needs the room: just the mic.
     title = chat && phase === 'turn' ? null : fullAnswer ? t.conversation.ownWordsFirst : t.conversation.tapToSpeak;
     sub = (chat && phase === 'turn') || fullAnswer ? null : requesting ? t.conversation.waitingForMic : phase === 'not-heard' ? t.conversation.nothingSaved : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
-    main = c.typing ? null : (
+    main = (
       <BigMic
         label={t.conversation.startRecording}
-        onClick={() => {
-          c.setTyping(false);
-          void c.startRecording();
-        }}
+        onClick={() => void c.startRecording()}
         disabled={requesting}
         busy={requesting}
       >
         {MIC}
       </BigMic>
     );
-    if (c.typing || c.micStatus === 'unsupported' || c.micStatus === 'error') {
-      extra = (
-        <Button
-          variant="ghost"
-          size="md"
-          className="h-9 text-[15.5px]"
-          onClick={() => {
-            if (!c.typing) requestTypingFocus();
-            c.setTyping(!c.typing);
-          }}
-        >
-          {c.typing ? t.conversation.speakInstead : t.conversation.typeInstead}
-        </Button>
-      );
-    }
   }
 
   const said = title || sub || extra || c.actionError || c.micStatus === 'unsupported' || c.micStatus === 'error';
@@ -476,65 +438,6 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
         <div className="flex justify-center border-t border-edge pt-[11.6px] pb-[max(env(safe-area-inset-bottom),14.8px)]">{main}</div>
       )}
     </footer>
-  );
-}
-
-/**
- * Keyboard flow: switching to typing, or "Say it again" while typing, puts the cursor in the reply
- * box. A flag covers the box that's about to mount; the event covers the one already there.
- */
-const TYPING_FOCUS = 'elsa:typing-focus';
-let typingFocusPending = false;
-function requestTypingFocus() {
-  typingFocusPending = true;
-  window.dispatchEvent(new Event(TYPING_FOCUS));
-}
-
-function TypingBox({ onSend }: { onSend: (text: string) => void }) {
-  const [text, setText] = useState('');
-  const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const focus = () => {
-      typingFocusPending = false;
-      box.current?.focus();
-    };
-    if (typingFocusPending) focus();
-    window.addEventListener(TYPING_FOCUS, focus);
-    return () => window.removeEventListener(TYPING_FOCUS, focus);
-  }, []);
-  return (
-    <form
-      className="flex w-full items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSend(text);
-      }}
-    >
-      <label className="flex-1">
-        <span className="sr-only">{t.conversation.typeLabel}</span>
-        <textarea
-          ref={box}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter sends, like a chat; Shift+Enter makes a new line.
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (text.trim()) onSend(text);
-            }
-          }}
-          aria-keyshortcuts="Enter"
-          enterKeyHint="send"
-          rows={2}
-          maxLength={2000}
-          placeholder={t.conversation.typePlaceholder}
-          className="block w-full resize-none rounded-[18px] border-2 border-line bg-surface px-3.5 py-2.5 text-[16px] leading-6 focus:border-action focus-visible:outline-offset-1"
-        />
-      </label>
-      <Button type="submit" size="md" disabled={!text.trim()}>
-        {t.conversation.send}
-      </Button>
-    </form>
   );
 }
 

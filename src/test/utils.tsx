@@ -12,11 +12,9 @@ export function memoryStore(): KeyValueStore {
   return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k) };
 }
 
-/** A fresh mock API. Quiet mode (typing first) is on by default in the app; tests start on the mic unless asked. */
-export function testApi({ quiet = false }: { quiet?: boolean } = {}) {
-  const api = createMockApi({ storage: memoryStore(), latencyMs: 0, onboarded: true });
-  if (!quiet) void api.savePreferences({ quietMode: false });
-  return api;
+/** A fresh mock API. */
+export function testApi() {
+  return createMockApi({ storage: memoryStore(), latencyMs: 0, onboarded: true });
 }
 
 export function renderRoute(path: string | { pathname: string; state?: unknown }, api: TutorApi = testApi()) {

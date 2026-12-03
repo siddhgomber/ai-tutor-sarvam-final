@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '@/api/types';
-import { useAdvance, useApplyReply, useMoment, usePreferences, useRun, useStartRun, useSubmitReply } from '@/hooks/queries';
+import { useAdvance, useApplyReply, useMoment, useRun, useStartRun, useSubmitReply } from '@/hooks/queries';
 import { useLocationState } from '@/hooks/useLocationState';
 import { liveReplySupported, useLiveReply } from '@/hooks/useLiveReply';
 import { useRecorder } from '@/hooks/useRecorder';
@@ -49,8 +49,6 @@ export function useConversation(momentId: MomentId) {
   const speak = useSpeech((s) => s.speak);
   const stopSpeech = useSpeech((s) => s.stop);
   const quick = useLocationState<StartState>()?.quick === true;
-  const prefs = usePreferences();
-  const [typing, setTyping] = useState<boolean | null>(null); // null = follow quiet mode
 
   const [phase, setPhase] = useState<ConversationPhase>('turn');
   const [reply, setReply] = useState<Reply | null>(null);
@@ -79,7 +77,6 @@ export function useConversation(momentId: MomentId) {
   const turn = run && !run.completed ? turnAt(run.turnIndex) : null;
   const nextTurn = run ? turnAt(run.turnIndex + 1) : null;
   const isBaseline = moment.data?.kind === 'baseline';
-  const typingOn = typing ?? prefs.data?.quietMode ?? false;
   const speakingParent = useSpeech((s) => (turn ? s.speakingId === parentSpeechId(turn.id) : false));
 
   // Fetch Gemini's voice ahead of time: this line and its model reply now, the next line while
@@ -161,21 +158,6 @@ export function useConversation(momentId: MomentId) {
     submit.mutate({ turnId: turn.id, audio, transcript }, { onSuccess: showReply, onError: () => setPhase('turn') });
   }, [live, mode, recorder, showReply, submit, turn]);
 
-  /** Typing fallback (FR-16): for quiet moments, or when the mic isn't an option. */
-  const sendTyped = useCallback(
-    (text: string) => {
-      if (!turn || !text.trim()) return;
-      stopSpeech();
-      setLiveError(null);
-      setPhase('checking');
-      submit.mutate(
-        { turnId: turn.id, audio: null, transcript: text.trim(), typed: true },
-        { onSuccess: showReply, onError: () => setPhase('turn') },
-      );
-    },
-    [showReply, stopSpeech, submit, turn],
-  );
-
   useEffect(() => {
     stopRef.current = () => void stopRecording();
   }, [stopRecording]);
@@ -225,9 +207,6 @@ export function useConversation(momentId: MomentId) {
     phase,
     isBaseline,
     quick: run?.kind === 'quick',
-    typing: typingOn,
-    setTyping,
-    sendTyped,
     reply,
     speakingParent,
     levels: capture.levels,

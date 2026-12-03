@@ -18,10 +18,8 @@ export interface SubmitReplyInput {
   turnId: string;
   /** Recorded audio. The real backend transcribes and evaluates it. */
   audio: Blob | null;
-  /** Browser-side transcript when available (Web Speech API), or her typed reply. */
+  /** Browser-side transcript when available (Web Speech API). */
   transcript: string | null;
-  /** Typing fallback (quiet mode): the transcript is what she typed. */
-  typed?: boolean;
 }
 
 /**

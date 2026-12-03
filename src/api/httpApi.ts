@@ -156,7 +156,6 @@ export function createHttpApi(baseUrl = ''): TutorApi {
       const form = new FormData();
       form.set('turn_id', input.turnId);
       if (input.transcript) form.set('transcript', input.transcript);
-      if (input.typed) form.set('typed', 'true');
       if (input.audio) form.set('audio', input.audio, `reply.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
       return request(`${momentPath(id)}/replies`, ReplySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },

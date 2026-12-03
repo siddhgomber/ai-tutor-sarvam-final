@@ -87,18 +87,13 @@ def test_not_heard_is_not_stored(learner: TestClient) -> None:
     assert learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).status_code == 409
 
 
-def test_typing_fallback(learner: TestClient) -> None:
+def test_no_typing_fallback(learner: TestClient) -> None:
     learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
     url = "/api/tutor/moments/morning-greeting/replies"
-    assert learner.post(url, data={"turn_id": "mg-1", "typed": "true"}, headers=CSRF).status_code == 422
     r = learner.post(
-        url, data={"turn_id": "mg-1", "typed": "true", "transcript": "Good morning, she will settle in."}, headers=CSRF
-    ).json()
-    assert r["typed"] is True and r["feedback"]["heard"] is True
-    slip = learner.post(
         url, data={"turn_id": "mg-1", "typed": "true", "transcript": "Good morning, she settle quickly."}, headers=CSRF
-    )
-    assert slip.json()["feedback"]["category"] == "tense"
+    ).json()
+    assert r["typed"] is False and r["feedback"]["category"] == "tense"
 
 
 def test_completion_unlocks_and_summarises(learner: TestClient) -> None:

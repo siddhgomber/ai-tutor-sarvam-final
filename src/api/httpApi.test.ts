@@ -64,7 +64,7 @@ describe('http tutor API', () => {
 });
 
 describe('http tutor API — MVP endpoints', () => {
-  it('sends typed replies and Rehearse-now runs', async () => {
+  it('sends Rehearse-now runs and replies', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(json({ momentId: 'phone-call', runNumber: 1, turnIndex: 0, turnIds: ['pc-1'], kind: 'quick', replies: [], completed: false }))
@@ -73,9 +73,9 @@ describe('http tutor API — MVP endpoints', () => {
     const api = createHttpApi('');
     await api.startRun('phone-call', { quick: true });
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body as string)).toEqual({ restart: false, quick: true });
-    await api.submitReply('phone-call', { turnId: 'pc-1', audio: null, transcript: 'Hello', typed: true });
+    await api.submitReply('phone-call', { turnId: 'pc-1', audio: null, transcript: 'Hello' });
     const form = fetchMock.mock.calls[1]![1].body as FormData;
-    expect(form.get('typed')).toBe('true');
+    expect(form.has('typed')).toBe(false);
   });
 
   it('deletes with 204 and maps 428 to consent_required', async () => {

@@ -111,17 +111,14 @@ async def submit_reply(
     learner: CurrentLearner,
     turn_id: Annotated[str, Form(max_length=64)],
     transcript: Annotated[str | None, Form(max_length=2000)] = None,
-    typed: Annotated[bool, Form()] = False,
     audio: Annotated[UploadFile | None, File()] = None,
 ) -> ReplyOut:
-    """Upload path (and the typing fallback, FR-16). The realtime path is /ws/practice/{id}."""
+    """Upload path (spoken replies only). The realtime path is /ws/practice/{id}."""
     limit(request, "replies", f"learner:{learner.id}")
     settings = state(request).settings
     data: bytes | None = None
     mime: str | None = None
-    if typed and not (transcript or "").strip():
-        raise HTTPException(422, "Type your reply first")
-    if audio is not None and not typed:
+    if audio is not None:
         mime = (audio.content_type or "").split(";")[0].strip().lower()
         if mime not in ALLOWED_AUDIO:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Unsupported audio format")
@@ -136,7 +133,6 @@ async def submit_reply(
         audio=data or None,
         mime=mime,
         transcript=transcript,
-        typed=typed,
     )
 
 
@@ -194,7 +190,7 @@ async def stories(db: DB, learner: CurrentLearner) -> list[StoryOut]:
 
 @router.post("/stories", response_model=StoryOut)
 async def tell_story(body: StoryIn, request: Request, db: DB, learner: CurrentLearner) -> StoryOut:
-    """Typed version (quiet mode). Spoken stories go through /ws/story."""
+    """Typed version (when the realtime socket is unavailable). Spoken stories go through /ws/story."""
     if learner.consented_at is None:
         raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how ELSA works first")
     limit(request, "replies", f"learner:{learner.id}")

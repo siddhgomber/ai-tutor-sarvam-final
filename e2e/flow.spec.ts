@@ -45,11 +45,9 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Start the role-play' }).click();
   await expect(page.getByText('Response 1 of 5')).toBeVisible();
-  // Quiet mode is on at first: she types, and can switch to the mic.
-  await expect(page.getByRole('textbox', { name: 'Type your reply' })).toBeVisible();
-  await expectAccessible(page);
-  await page.getByRole('button', { name: 'Speak instead' }).click();
+  // Speaking only: no reply box.
   await expect(page.getByText('Tap and speak your reply')).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
   await expectAccessible(page);
   // The full answer, the whole chat and the leave sheet are accessible too.
   await page.getByRole('button', { name: /Show a full answer/ }).click();
@@ -100,15 +98,6 @@ test('story, rehearse, certificate and settings screens are accessible', async (
   await expect(page.getByRole('heading', { name: 'Next time, you could say' })).toBeVisible();
   await expectAccessible(page);
 
-  // Several slips at once, sorted by kind, with the whole reply fixed at the end.
-  // Typing (quiet mode, on by default) instead of speaking.
-  await page.goto('/moments/pickup-update');
-  await page.getByRole('textbox', { name: 'Type your reply' }).fill('Yes ma’am, she have her bag. He like the new teacher.');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '2 grammar fixes' })).toBeVisible();
-  await expect(page.getByText('All together')).toBeVisible();
-  await expectAccessible(page);
-
   await page.goto('/rehearse');
   await expect(page.getByRole('heading', { name: 'Programme moments' })).toBeVisible();
   await expectAccessible(page);
@@ -144,7 +133,7 @@ test('story, rehearse, certificate and settings screens are accessible', async (
   await expectAccessible(page);
 
   await page.goto('/settings');
-  await expect(page.getByRole('switch', { name: 'Quiet mode' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Settings and privacy' })).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -159,15 +148,8 @@ test.describe('dark appearance', () => {
     await page.goto('/moments/morning-greeting/learn');
     await expectAccessible(page);
     await page.getByRole('button', { name: 'Start the role-play' }).click();
-    await page.getByRole('button', { name: 'Speak instead' }).click();
     await replyOnce(page);
     await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
-    await expectAccessible(page);
-
-    await page.goto('/moments/pickup-update');
-    await page.getByRole('textbox', { name: 'Type your reply' }).fill('Yes ma’am, she have her bag. He like the new teacher.');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '2 grammar fixes' })).toBeVisible();
     await expectAccessible(page);
 
     for (const path of ['/practise', '/me', '/group', '/progress', '/rehearse', '/certificate', '/settings']) {

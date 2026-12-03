@@ -42,7 +42,7 @@ Decisions taken with the product owner for this stage:
 | 13 | Filler words tracked privately | P0 | ✅ | Counted per reply (Gemini), shown only as a gentle trend |
 | 14 | Never judges accent | P0 | ✅ | Prompts: grammar only, intelligibility never accent; "Could you say it again?" |
 | 15 | Four difficulty levels | P1 | ✅ | Lines tagged 1–4; hidden level per moment rises only when she's ready |
-| 16 | Typing fallback | P1 | ✅ | "Type instead" in every role-play and story; Quiet mode starts with typing |
+| 16 | Typing fallback | P1 | ✗ | Removed from role-plays (Dec 2026, v5 has no chat box) with the Quiet mode setting; only "Tell me what happened" still takes typing |
 | 17 | "Rehearse now" in 5 minutes | P1 | ✅ | `/rehearse` — first 3 lines, not counted as progress |
 | 18 | "Tell me what happened", names removed | P1 | ✅ | `/story` (voice or typed); names replaced before saving; day 5 suggestion |
 | 19 | Keep her words, change the minimum | P0 | ✅ | Evaluator and Live prompts |

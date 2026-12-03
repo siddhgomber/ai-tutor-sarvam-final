@@ -30,7 +30,6 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, UTCDateTime, utcnow
@@ -50,10 +49,9 @@ class Learner(Base):
     centre: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
-    # Onboarding and her own preferences (FR-2, FR-5, FR-16, FR-31)
+    # Onboarding and her own preferences (FR-2, FR-5, FR-31)
     consented_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     hardest_moment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    quiet_mode: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
     nudge_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # "HH:MM", her local time
     last_nudged_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_encouraged_on: Mapped[date | None] = mapped_column(Date, nullable=True)
