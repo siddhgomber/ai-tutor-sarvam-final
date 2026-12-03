@@ -1,8 +1,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeMic } from '@/test/fakeMic';
 import { createMockApi } from '@/api/mock/mockApi';
 import { memoryStore, renderRoute, testApi } from '@/test/utils';
+
+vi.mock('@/hooks/useRecorder', () => import('@/test/fakeMic'));
+beforeEach(() => fakeMic.reset());
 
 describe('Meet ELSA (day 0)', () => {
   it('shows once, then starts on Home', async () => {
@@ -41,12 +45,13 @@ describe('Rehearse now', () => {
 });
 
 describe('Tell me what happened', () => {
-  it('typed story: one fix, a better line, names removed', async () => {
+  it('spoken story (recorded and uploaded): one fix, a better line, names removed', async () => {
     const user = userEvent.setup();
     renderRoute('/story');
-    // jsdom has no Web Audio or sockets, so the typing form shows straight away.
-    await user.type(await screen.findByRole('textbox', { name: 'What happened?' }), 'A boy named Rohan cried and I told his mother he eat well.');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    // jsdom has no sockets, so the story is recorded and uploaded.
+    fakeMic.transcript = 'A boy named Rohan cried and I told his mother he eat well.';
+    await user.click(await screen.findByRole('button', { name: 'Tap and tell me' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop and send' }));
     expect(await screen.findByRole('heading', { name: 'Next time, you could say' })).toBeInTheDocument();
     expect(screen.queryByText(/Rohan/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();

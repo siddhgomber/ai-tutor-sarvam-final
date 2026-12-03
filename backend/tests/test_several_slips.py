@@ -174,7 +174,7 @@ def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
 def test_story_names_several_slips(learner: TestClient) -> None:
     story = learner.post(
         "/api/tutor/stories",
-        json={"text": "A mother asked me in morning about lunch and I said he eat well."},
+        data={"transcript": "A mother asked me in morning about lunch and I said he eat well."},
         headers=CSRF,
     ).json()
     assert story["category"] == "agreement" and [m["category"] for m in story["moreFixes"]] == ["article"]

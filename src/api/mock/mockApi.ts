@@ -546,9 +546,11 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       return wait([...load().stories].reverse());
     },
 
-    async tellStory(text): Promise<Story> {
+    async tellStory({ audio, transcript }): Promise<Story> {
       const state = load();
       requireConsent(state);
+      // No speech-to-text in this browser: like the backend's offline coach, use a demo story.
+      const text = transcript?.trim() || (audio ? 'A parent asked me about lunch and I told her he eat well.' : '');
       const clean = text.trim().replace(/\b(named|called|name is)\s+[A-Z][a-z]+/g, '$1 [name]');
       if (clean.split(/\s+/).length < 3) {
         return wait({ id: null, heard: false, transcript: '', positives: [], fix: null, tip: null, betterLine: null, createdAt: null, snowflakes: 0 });

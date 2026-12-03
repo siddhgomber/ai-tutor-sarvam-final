@@ -145,7 +145,7 @@ def test_day_five_is_harder_and_suggests_a_story(app_client: TestClient, setting
     assert "mg-allergy" in run["turnIds"]  # a surprise follow-up on day 5
     quick = app_client.post("/api/tutor/moments/phone-call/run", json={"quick": True}, headers=CSRF).json()
     assert len(quick["turnIds"]) == 3
-    app_client.post("/api/tutor/stories", json={"text": "Today a parent asked me about the trip."}, headers=CSRF)
+    app_client.post("/api/tutor/stories", data={"transcript": "Today a parent asked me about the trip."}, headers=CSRF)
     assert app_client.get("/api/tutor/home").json()["storySuggested"] is False
 
 
@@ -175,7 +175,7 @@ def test_story_removes_names_coaches_and_counts_as_practice(app_client: TestClie
     enter(app_client)
     story = app_client.post(
         "/api/tutor/stories",
-        json={"text": "A boy named Rohan cried and his mother asked me. I said he eat well and is happy."},
+        data={"transcript": "A boy named Rohan cried and his mother asked me. I said he eat well and is happy."},
         headers=CSRF,
     ).json()
     assert story["heard"] is True and "Rohan" not in story["transcript"]
@@ -187,8 +187,14 @@ def test_story_removes_names_coaches_and_counts_as_practice(app_client: TestClie
     assert len(app_client.get("/api/tutor/stories").json()) == 1
     assert app_client.delete(f"/api/tutor/stories/{story['id']}", headers=CSRF).status_code == 204
     assert app_client.get("/api/tutor/stories").json() == []
-    short = app_client.post("/api/tutor/stories", json={"text": "um yes"}, headers=CSRF).json()
+    short = app_client.post("/api/tutor/stories", data={"transcript": "um yes"}, headers=CSRF).json()
     assert short["heard"] is False and short["id"] is None
+    # Spoken only: a recording with no words still goes to the coach; nothing at all is refused.
+    spoken = app_client.post(
+        "/api/tutor/stories", files={"audio": ("story.webm", b"fake-audio", "audio/webm")}, headers=CSRF
+    ).json()
+    assert spoken["heard"] is True and spoken["fix"]["wrong"] == "he eat"
+    assert app_client.post("/api/tutor/stories", data={}, headers=CSRF).status_code == 422
 
 
 def test_story_socket(app_client: TestClient) -> None:
@@ -247,7 +253,7 @@ def test_audio_is_never_stored_only_the_transcript(app_client: TestClient, setti
 def test_delete_my_data(app_client: TestClient) -> None:
     enter(app_client)
     play_through(app_client, "morning-greeting")
-    app_client.post("/api/tutor/stories", json={"text": "A parent asked me about lunch today."}, headers=CSRF)
+    app_client.post("/api/tutor/stories", data={"transcript": "A parent asked me about lunch today."}, headers=CSRF)
     assert app_client.delete("/api/tutor/me/data", headers=CSRF).status_code == 204
     progress = app_client.get("/api/tutor/progress").json()
     assert all(m["timesPractised"] == 0 for m in progress["moments"]) and progress["trends"]["daysPractised"] == 0

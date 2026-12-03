@@ -1,36 +1,17 @@
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RecorderStatus, RecordingResult } from '@/hooks/useRecorder';
+import { fakeMic } from '@/test/fakeMic';
 import { renderRoute } from '@/test/utils';
 
-// The browser microphone isn't available in jsdom: drive the recorder by hand.
-let nextTranscript: string | null = null;
-let micOutcome: RecorderStatus = 'recording';
-vi.mock('@/hooks/useRecorder', () => ({
-  useRecorder: () => {
-    const [status, setStatus] = useState<RecorderStatus>('idle');
-    return {
-      status,
-      levels: [0.5, 0.5, 0.5, 0.5, 0.5],
-      start: async () => setStatus(micOutcome),
-      stop: async (): Promise<RecordingResult> => {
-        setStatus('idle');
-        return { audio: null, transcript: nextTranscript };
-      },
-      cancel: () => setStatus('idle'),
-    };
-  },
-}));
+vi.mock('@/hooks/useRecorder', () => import('@/test/fakeMic'));
 
 beforeEach(() => {
-  nextTranscript = null;
-  micOutcome = 'recording';
+  fakeMic.reset();
 });
 
 async function speak(user: ReturnType<typeof userEvent.setup>, transcript: string | null) {
-  nextTranscript = transcript;
+  fakeMic.transcript = transcript;
   await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
   await user.click(await screen.findByRole('button', { name: 'Stop and send your reply' }));
 }
@@ -94,7 +75,7 @@ describe('Conversation', () => {
   });
 
   it('explains a blocked microphone', async () => {
-    micOutcome = 'denied';
+    fakeMic.outcome = 'denied';
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');
     await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
@@ -209,6 +190,16 @@ describe('Conversation', () => {
     const improved = await screen.findByRole('region', { name: 'You improved' });
     expect(improved).toHaveTextContent(/On another try\s*Don’t worry, she \(mistake: settle\) quickly\./);
     expect(improved).toHaveTextContent(/This time\s*Don’t worry, she \(improved: will\) settle in quickly\./);
+  });
+
+  it('keyboard flow: focus lands on the feedback, and “Say it again” hands it back to the mic', async () => {
+    const user = userEvent.setup();
+    renderRoute('/moments/morning-greeting');
+    await speak(user, 'Don’t worry, she settle quickly.');
+    const card = await screen.findByRole('region', { name: 'Grammar fix' });
+    expect(card).toHaveFocus();
+    await user.click(within(card).getByRole('button', { name: 'Say it again' }));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Start speaking your reply' })).toHaveFocus());
   });
 
   it('the first chat never shows marks and returns home at the end', async () => {

@@ -5,12 +5,13 @@ import { t } from '@/i18n';
 import { queryKeys, useDeleteStory, useStories, useTellStory } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
 import { liveReplySupported, useLiveStory } from '@/hooks/useLiveReply';
+import { useRecorder, type RecorderStatus } from '@/hooks/useRecorder';
 import type { Story } from '@/types/tutor';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { Button } from '@/components/ui/Button';
 import { HeroCard } from '@/components/ui/Card';
-import { CheckIcon, KeyboardIcon, MicIcon, StopIcon, TrashIcon } from '@/components/ui/Icons';
+import { CheckIcon, MicIcon, StopIcon, TrashIcon } from '@/components/ui/Icons';
 import { Snowflake } from '@/components/ui/Snowflake';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { CategoryBadge, HighlightedText, SlipList } from '@/features/conversation/ChatBubbles';
@@ -22,14 +23,16 @@ type Phase = 'idle' | 'requesting' | 'listening' | 'checking' | 'result';
 export default function StoryPage() {
   const back = useBack('/');
   const qc = useQueryClient();
-  const canSpeak = liveReplySupported();
-  const [typing, setTyping] = useState(!canSpeak);
+  // Realtime when it works; otherwise record the story and upload it (same coach, same result).
+  const [mode, setMode] = useState<'live' | 'upload'>(() => (liveReplySupported() ? 'live' : 'upload'));
   const [phase, setPhase] = useState<Phase>('idle');
   const [result, setResult] = useState<Story | null>(null);
   const [error, setError] = useState<string | null>(null);
   const finishRef = useRef<() => void>(() => undefined);
   const live = useLiveStory({ onMaxDuration: () => finishRef.current() });
-  const typed = useTellStory();
+  const recorder = useRecorder({ maxDurationMs: 120_000, onMaxDuration: () => finishRef.current() });
+  const upload = useTellStory();
+  const caption = mode === 'live' ? live.caption : recorder.caption;
 
   const show = useCallback(
     (story: Story) => {
@@ -48,20 +51,37 @@ export default function StoryPage() {
   const startSpeaking = async () => {
     setError(null);
     setPhase('requesting');
+    if (mode === 'upload') return void (await recorder.start());
     const started = await live.start();
     if (started.ok) return setPhase('listening');
-    if (started.reason === 'transport') setTyping(true);
+    if (started.reason === 'transport') {
+      // Realtime socket blocked (proxy, no voice key): record and upload instead, from now on.
+      setMode('upload');
+      return void (await recorder.start());
+    }
     if (started.error) setError(started.error.message);
     setPhase('idle');
   };
   const finish = useCallback(async () => {
     setPhase('checking');
     try {
-      show(await live.finish());
+      show(mode === 'live' ? await live.finish() : await upload.mutateAsync(await recorder.stop()));
     } catch (err) {
       fail(err);
     }
-  }, [live, show]);
+  }, [live, mode, recorder, show, upload]);
+
+  // The upload path's phase follows the microphone.
+  const micStatus = recorder.status;
+  useEffect(() => {
+    if (mode !== 'upload' || phase !== 'requesting') return;
+    if (micStatus === 'recording') setPhase('listening');
+    const problem = micMessage(micStatus);
+    if (problem) {
+      setError(problem);
+      setPhase('idle');
+    }
+  }, [mode, phase, micStatus]);
   useEffect(() => {
     finishRef.current = () => void finish();
   }, [finish]);
@@ -84,7 +104,7 @@ export default function StoryPage() {
               <p className="mt-2 text-[13.5px] font-semibold text-sage">{t.story.privacy}</p>
             </HeroCard>
 
-            {phase === 'checking' || typed.isPending ? (
+            {phase === 'checking' ? (
               <div role="status" className="mt-8 flex flex-col items-center gap-3 text-ink-2">
                 <span className="flex h-10 items-center gap-2" aria-hidden="true">
                   {[0, 1, 2].map((i) => (
@@ -92,14 +112,8 @@ export default function StoryPage() {
                   ))}
                 </span>
                 <span className="text-[15px] font-semibold">{t.story.checking}</span>
-                {live.caption && <p className="max-w-[340px] text-center text-[14px] text-ink">“{live.caption}”</p>}
+                {caption && <p className="max-w-[340px] text-center text-[14px] text-ink">“{caption}”</p>}
               </div>
-            ) : typing ? (
-              <TypedStory
-                busy={typed.isPending}
-                onSend={(text) => typed.mutate(text, { onSuccess: show, onError: fail })}
-                onSpeak={canSpeak ? () => setTyping(false) : undefined}
-              />
             ) : (
               <div className="mt-8 flex flex-col items-center">
                 {phase === 'listening' ? (
@@ -115,11 +129,13 @@ export default function StoryPage() {
                     <p className="mt-3 text-[16px] font-bold" aria-live="polite">
                       {t.story.listening}
                     </p>
+                    {caption && <p className="mt-1 max-w-[340px] text-center text-[14px] text-ink-2">“{caption}”</p>}
                     <Button
                       variant="ghost"
                       size="md"
                       onClick={() => {
-                        live.cancel();
+                        if (mode === 'live') live.cancel();
+                        else recorder.cancel();
                         setPhase('idle');
                       }}
                     >
@@ -139,10 +155,6 @@ export default function StoryPage() {
                       <MicIcon size={28} />
                     </button>
                     <p className="mt-2 text-[16px] font-bold">{t.story.speak}</p>
-                    <Button variant="ghost" size="md" className="mt-1" onClick={() => setTyping(true)}>
-                      <KeyboardIcon size={17} />
-                      {t.story.typeInstead}
-                    </Button>
                   </>
                 )}
               </div>
@@ -160,38 +172,12 @@ export default function StoryPage() {
   );
 }
 
-function TypedStory({ busy, onSend, onSpeak }: { busy: boolean; onSend: (text: string) => void; onSpeak?: () => void }) {
-  const [text, setText] = useState('');
-  return (
-    <form
-      className="mt-5 flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim()) onSend(text.trim());
-      }}
-    >
-      <label className="text-[15px] font-bold">
-        {t.story.typeLabel}
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={5}
-          maxLength={3000}
-          placeholder={t.story.typePlaceholder}
-          className="mt-1.5 block w-full resize-none rounded-[18px] border-2 border-line bg-surface px-3.5 py-2.5 text-[16px] leading-6 font-normal focus:border-action focus-visible:outline-offset-1"
-        />
-      </label>
-      <Button type="submit" block disabled={!text.trim() || busy} aria-busy={busy}>
-        {t.story.send}
-      </Button>
-      {onSpeak && (
-        <Button variant="ghost" size="md" onClick={onSpeak}>
-          <MicIcon size={16} />
-          {t.conversation.speakInstead}
-        </Button>
-      )}
-    </form>
-  );
+/** What to tell her when the microphone can't be used (upload path). */
+function micMessage(status: RecorderStatus): string | null {
+  if (status === 'denied') return t.conversation.micOffBody;
+  if (status === 'unsupported') return t.conversation.micUnsupported;
+  if (status === 'error') return t.conversation.micError;
+  return null;
 }
 
 function StoryResult({ story, onAgain }: { story: Story; onAgain: () => void }) {

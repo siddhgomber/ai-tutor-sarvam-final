@@ -115,7 +115,7 @@ describe('mock tutor API', () => {
 
   it('stories remove names and count as a practice day', async () => {
     const a = api();
-    const story = await a.tellStory('A boy named Rohan cried and I said he eat well.');
+    const story = await a.tellStory({ audio: null, transcript: 'A boy named Rohan cried and I said he eat well.' });
     expect(story.transcript).not.toContain('Rohan');
     expect(story.fix?.wrong).toBe('he eat');
     expect((await a.getHome()).programme.daysPractised).toBe(1);

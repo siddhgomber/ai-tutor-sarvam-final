@@ -14,6 +14,12 @@ import type {
   Summary,
 } from '@/types/tutor';
 
+/** A spoken story from the upload path: the recording and the browser's transcript, if any. */
+export interface StoryInput {
+  audio: Blob | null;
+  transcript: string | null;
+}
+
 export interface SubmitReplyInput {
   turnId: string;
   /** Recorded audio. The real backend transcribes and evaluates it. */
@@ -46,8 +52,8 @@ export interface TutorApi {
   /** Summary of the latest completed run. */
   getSummary(momentId: MomentId): Promise<Summary>;
   getStories(): Promise<Story[]>;
-  /** "Tell me what happened", typed. Spoken stories go over the realtime socket. */
-  tellStory(text: string): Promise<Story>;
+  /** "Tell me what happened", recorded and uploaded when the realtime socket isn't available. */
+  tellStory(input: StoryInput): Promise<Story>;
   deleteStory(id: number): Promise<void>;
   getCertificate(): Promise<Certificate>;
   /** Her practice group (named, same centre, up to 5), or null. */

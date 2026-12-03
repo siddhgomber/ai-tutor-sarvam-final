@@ -120,12 +120,6 @@ export const AwardIcon = (p: IconProps) => (
     <path d="m8.5 14-1.5 8 5-3 5 3-1.5-8" />
   </Icon>
 );
-export const KeyboardIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <rect x="2" y="6" width="20" height="12" rx="2.5" />
-    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
-  </Icon>
-);
 export const TrashIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />

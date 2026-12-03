@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '@/api/ApiContext';
-import type { SubmitReplyInput } from '@/api/types';
+import type { StoryInput, SubmitReplyInput } from '@/api/types';
 import type { GroupStatus, MomentId, OnboardingInput, PreferencesUpdate, Reply, Run } from '@/types/tutor';
 
 export const queryKeys = {
@@ -80,7 +80,7 @@ export function useTellStory() {
   const qc = useQueryClient();
   const refresh = useRefreshJourney();
   return useMutation({
-    mutationFn: (text: string) => api.tellStory(text),
+    mutationFn: (input: StoryInput) => api.tellStory(input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.stories });
       refresh();

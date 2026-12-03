@@ -24,7 +24,6 @@ from ..schemas import (
     ReplyOut,
     RunOut,
     StartRunIn,
-    StoryIn,
     StoryOut,
     SummaryOut,
 )
@@ -103,6 +102,20 @@ async def start_run(
     return await journey(request, db, learner).start(moment_id, restart=body.restart, quick=body.quick)
 
 
+async def _read_audio(request: Request, audio: UploadFile | None) -> tuple[bytes | None, str | None]:
+    """A recorded reply or story from the upload path: checked for format and size."""
+    if audio is None:
+        return None, None
+    mime = (audio.content_type or "").split(";")[0].strip().lower()
+    if mime not in ALLOWED_AUDIO:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Unsupported audio format")
+    max_bytes = int(state(request).settings.max_audio_mb * 1024 * 1024)
+    data = await audio.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "That reply is too long")
+    return data or None, mime
+
+
 @router.post("/moments/{moment_id}/replies", response_model=ReplyOut)
 async def submit_reply(
     moment_id: str,
@@ -115,17 +128,7 @@ async def submit_reply(
 ) -> ReplyOut:
     """Upload path (spoken replies only). The realtime path is /ws/practice/{id}."""
     limit(request, "replies", f"learner:{learner.id}")
-    settings = state(request).settings
-    data: bytes | None = None
-    mime: str | None = None
-    if audio is not None:
-        mime = (audio.content_type or "").split(";")[0].strip().lower()
-        if mime not in ALLOWED_AUDIO:
-            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Unsupported audio format")
-        max_bytes = int(settings.max_audio_mb * 1024 * 1024)
-        data = await audio.read(max_bytes + 1)
-        if len(data) > max_bytes:
-            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "That reply is too long")
+    data, mime = await _read_audio(request, audio)
     return await journey(request, db, learner).reply(
         moment_id,
         state(request).evaluator,
@@ -189,18 +192,27 @@ async def stories(db: DB, learner: CurrentLearner) -> list[StoryOut]:
 
 
 @router.post("/stories", response_model=StoryOut)
-async def tell_story(body: StoryIn, request: Request, db: DB, learner: CurrentLearner) -> StoryOut:
-    """Typed version (when the realtime socket is unavailable). Spoken stories go through /ws/story."""
+async def tell_story(
+    request: Request,
+    db: DB,
+    learner: CurrentLearner,
+    transcript: Annotated[str | None, Form(max_length=3000)] = None,
+    audio: Annotated[UploadFile | None, File()] = None,
+) -> StoryOut:
+    """Spoken story, recorded and uploaded (when the realtime socket /ws/story is unavailable)."""
     if learner.consented_at is None:
         raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how ELSA works first")
     limit(request, "replies", f"learner:{learner.id}")
+    data, mime = await _read_audio(request, audio)
+    if data is None and not (transcript or "").strip():
+        raise HTTPException(422, "We didn’t catch anything. Please try again.")
     st = state(request)
     try:
-        result = await st.story_coach.coach(audio=None, mime_type=None, transcript_hint=body.text)
+        result = await st.story_coach.coach(audio=data, mime_type=mime, transcript_hint=transcript)
     except EvaluationUnavailable:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t read that just now. Please try again.") from None
     return await svc.save_story(
-        db, learner, result, typed=True, evaluator=st.story_coach.name, tz=st.settings.school_timezone
+        db, learner, result, typed=False, evaluator=st.story_coach.name, tz=st.settings.school_timezone
     )
 
 

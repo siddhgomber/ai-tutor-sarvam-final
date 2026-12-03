@@ -20,6 +20,55 @@ async function expectAccessible(page: Page) {
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
 }
 
+/**
+ * Stand-in speech-to-text: the browser "hears" whatever `say(page, …)` set last (or nothing, and
+ * the demo build then uses each line's scripted reply). The microphone itself is Chrome's fake device.
+ */
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = globalThis as unknown as Record<string, unknown>;
+    class FakeRecognition {
+      onresult: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      heard = false;
+      hear() {
+        const words = w.__elsaWords;
+        if (this.heard || typeof words !== 'string') return;
+        this.heard = true;
+        this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: words } }] });
+      }
+      start() {
+        setTimeout(() => this.hear(), 50);
+      }
+      stop() {
+        this.hear(); // however quickly she stops, the words arrive first
+        setTimeout(() => this.onend?.(), 0);
+      }
+      abort() {
+        this.stop();
+      }
+    }
+    w.SpeechRecognition = FakeRecognition;
+    w.webkitSpeechRecognition = FakeRecognition;
+  });
+});
+
+async function say(page: Page, words: string) {
+  await page.evaluate((text) => {
+    (globalThis as unknown as Record<string, unknown>).__elsaWords = text;
+  }, words);
+}
+
+/** Several slips at once, sorted by kind, with the whole reply fixed at the end — spoken. */
+async function speakSeveralSlips(page: Page) {
+  await page.goto('/moments/pickup-update');
+  await say(page, 'Yes ma’am, she have her bag. He like the new teacher.');
+  await replyOnce(page);
+  await expect(page.getByRole('heading', { name: '2 grammar fixes' })).toBeVisible();
+  await expect(page.getByText('All together')).toBeVisible();
+}
+
 async function replyOnce(page: Page) {
   await page.getByRole('button', { name: 'Start speaking your reply' }).click();
   await page.getByRole('button', { name: 'Stop and send your reply' }).click();
@@ -92,10 +141,14 @@ test('story, rehearse, certificate and settings screens are accessible', async (
   await expect(page.getByText('Where you left off')).toBeVisible();
   await expectAccessible(page);
 
-  await page.goto('/story'); // the demo build has no realtime socket, so typing shows straight away
-  await page.getByRole('textbox', { name: 'What happened?' }).fill('A parent asked me about lunch and I said he eat well today.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.goto('/story'); // the demo build has no realtime socket: the story is recorded and uploaded
+  await say(page, 'A parent asked me about lunch and I said he eat well today.');
+  await page.getByRole('button', { name: 'Tap and tell me' }).click();
+  await page.getByRole('button', { name: 'Stop and send' }).click();
   await expect(page.getByRole('heading', { name: 'Next time, you could say' })).toBeVisible();
+  await expectAccessible(page);
+
+  await speakSeveralSlips(page);
   await expectAccessible(page);
 
   await page.goto('/rehearse');
@@ -150,6 +203,9 @@ test.describe('dark appearance', () => {
     await page.getByRole('button', { name: 'Start the role-play' }).click();
     await replyOnce(page);
     await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expectAccessible(page);
+
+    await speakSeveralSlips(page);
     await expectAccessible(page);
 
     for (const path of ['/practise', '/me', '/group', '/progress', '/rehearse', '/certificate', '/settings']) {

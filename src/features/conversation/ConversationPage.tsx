@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useParams } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -72,7 +72,10 @@ export default function ConversationPage() {
   const waiting = phase === 'turn' || phase === 'not-heard' || phase === 'requesting';
   const responseLabel = t.conversation.responseOf(position, total);
   const showStage = !chat && phase !== 'feedback';
-  const sayAgain = c.sayItAgain;
+  const sayAgain = () => {
+    requestMicFocus(); // keyboard flow: the mic takes focus for her next try
+    c.sayItAgain();
+  };
   const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
@@ -311,9 +314,10 @@ function Transcript({
 
 type Conversation = ReturnType<typeof useConversation>;
 
-function BigMic({ label, onClick, disabled, busy, tone = 'go', children }: { label: string; onClick?: () => void; disabled?: boolean; busy?: boolean; tone?: 'go' | 'idle'; children: ReactNode }) {
+function BigMic({ label, onClick, disabled, busy, tone = 'go', ref, children }: { label: string; onClick?: () => void; disabled?: boolean; busy?: boolean; tone?: 'go' | 'idle'; ref?: Ref<HTMLButtonElement>; children: ReactNode }) {
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       disabled={disabled}
@@ -332,9 +336,25 @@ function BigMic({ label, onClick, disabled, busy, tone = 'go', children }: { lab
 
 const MIC = <MicIcon size={30} strokeWidth={2.3} />;
 
+/**
+ * Keyboard flow: after "Say it again" or "Continue", the mic takes focus as soon as it can be used
+ * (once the parent has finished her line), so she can reply with Enter or Space.
+ */
+let micFocusPending = false;
+function requestMicFocus() {
+  micFocusPending = true;
+}
+
 function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; offline: boolean; micOff: boolean; fullAnswer: boolean; chat: boolean }) {
   const { phase } = c;
   const requesting = phase === 'requesting';
+  const micRef = useRef<HTMLButtonElement>(null);
+  const micReady = phase === 'turn' && !c.speakingParent && !offline && !micOff;
+  useEffect(() => {
+    if (!micReady || !micFocusPending) return;
+    micFocusPending = false;
+    micRef.current?.focus();
+  }, [micReady]);
 
   let title: ReactNode = null;
   let sub: ReactNode = null;
@@ -347,7 +367,10 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={c.goOn}
+            onClick={() => {
+              requestMicFocus();
+              c.goOn();
+            }}
             disabled={c.advancing}
             aria-busy={c.advancing}
             className="flex h-[55.4px] w-[164.6px] items-center justify-center gap-[10px] rounded-full bg-action pl-[2px] text-[18px] font-bold text-on-action hover:bg-action-strong disabled:opacity-60"
@@ -408,6 +431,7 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
     sub = (chat && phase === 'turn') || fullAnswer ? null : requesting ? t.conversation.waitingForMic : phase === 'not-heard' ? t.conversation.nothingSaved : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
     main = (
       <BigMic
+        ref={micRef}
         label={t.conversation.startRecording}
         onClick={() => void c.startRecording()}
         disabled={requesting}

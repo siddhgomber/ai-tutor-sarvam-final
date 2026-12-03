@@ -70,7 +70,7 @@ def test_snowflakes_count_effort_not_accuracy(client: TestClient) -> None:
     assert summary["snowflakes"]["week"] == sf.FINISHED * 2 + 2 * sf.AGAIN + sf.DAILY
 
     r = client.post(
-        "/api/tutor/stories", json={"text": "A mother asked about the picnic and I explained."}, headers=CSRF
+        "/api/tutor/stories", data={"transcript": "A mother asked about the picnic and I explained."}, headers=CSRF
     )
     assert r.json()["snowflakes"] == sf.STORY
 

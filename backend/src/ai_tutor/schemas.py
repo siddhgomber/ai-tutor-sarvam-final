@@ -325,10 +325,6 @@ class StoryOut(Camel):
     corrected: str | None = None
 
 
-class StoryIn(Camel):
-    text: str = Field(min_length=1, max_length=3000)
-
-
 class CertificateOut(Camel):
     earned: bool
     name: str

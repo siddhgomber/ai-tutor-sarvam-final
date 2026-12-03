@@ -162,7 +162,12 @@ export function createHttpApi(baseUrl = ''): TutorApi {
     advance: (id) => request(`${momentPath(id)}/advance`, RunSchema, { method: 'POST' }),
     getSummary: (id) => request(`${momentPath(id)}/summary`, SummarySchema),
     getStories: () => request(`${root}/stories`, z.array(StorySchema)),
-    tellStory: (text) => request(`${root}/stories`, StorySchema, { method: 'POST', body: json({ text }), timeoutMs: REPLY_TIMEOUT_MS }),
+    tellStory: (input) => {
+      const form = new FormData();
+      if (input.transcript) form.set('transcript', input.transcript);
+      if (input.audio) form.set('audio', input.audio, `story.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
+      return request(`${root}/stories`, StorySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
+    },
     deleteStory: (id) => noContent(`${root}/stories/${id}`),
     getCertificate: () => request(`${root}/certificate`, CertificateSchema),
     getGroup: () => request(`${root}/group`, GroupStatusSchema),

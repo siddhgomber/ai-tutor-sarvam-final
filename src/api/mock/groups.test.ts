@@ -32,7 +32,7 @@ describe('snowflakes (mock)', () => {
       ],
       week: SNOWFLAKES.finished + SNOWFLAKES.again + SNOWFLAKES.daily,
     });
-    const story = await a.tellStory('A mother asked about the picnic and I explained it.');
+    const story = await a.tellStory({ audio: null, transcript: 'A mother asked about the picnic and I explained it.' });
     expect(story.snowflakes).toBe(SNOWFLAKES.story);
     const home = await a.getHome();
     expect(HomeSchema.safeParse(home).success).toBe(true);
