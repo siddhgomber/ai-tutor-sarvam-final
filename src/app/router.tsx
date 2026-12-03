@@ -15,7 +15,6 @@ export const routes: RouteObject[] = [
       { path: 'progress', lazy: async () => ({ Component: (await import('@/features/progress/ProgressPage')).default }) },
       { path: 'rehearse', lazy: async () => ({ Component: (await import('@/features/rehearse/RehearsePage')).default }) },
       { path: 'story', lazy: async () => ({ Component: (await import('@/features/story/StoryPage')).default }) },
-      { path: 'phrasebook', lazy: async () => ({ Component: (await import('@/features/phrasebook/PhrasebookPage')).default }) },
       { path: 'certificate', lazy: async () => ({ Component: (await import('@/features/certificate/CertificatePage')).default }) },
       { path: 'settings', lazy: async () => ({ Component: (await import('@/features/settings/SettingsPage')).default }) },
       { path: 'group', lazy: async () => ({ Component: (await import('@/features/group/GroupPage')).default }) },

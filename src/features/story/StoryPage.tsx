@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/Button';
 import { HeroCard } from '@/components/ui/Card';
 import { CheckIcon, KeyboardIcon, MicIcon, StopIcon, TrashIcon } from '@/components/ui/Icons';
 import { Snowflake } from '@/components/ui/Snowflake';
-import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { CategoryBadge, HighlightedText, SlipList } from '@/features/conversation/ChatBubbles';
 import { slipsOf } from '@/lib/slips';
@@ -257,7 +256,6 @@ function StoryResult({ story, onAgain }: { story: Story; onAgain: () => void }) 
             <p className="text-[16px] leading-6 font-bold">“{story.betterLine}”</p>
             <span className="flex shrink-0 gap-1.5">
               <SpeakerButton text={story.betterLine} speechId={`story-line:${story.id ?? 0}`} />
-              <SaveLineButton text={story.betterLine} />
             </span>
           </div>
         </section>

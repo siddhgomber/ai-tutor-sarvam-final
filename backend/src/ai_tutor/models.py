@@ -5,7 +5,6 @@ learners ─┬─ learner_sessions   signed-in browsers (HttpOnly cookie → to
           ├─ practice_days      school days she practised (programme day, streak)
           ├─ moment_levels      hidden difficulty per moment (1–4)
           ├─ learner_profiles   hidden assessment — never shown to anyone
-          ├─ phrasebook         lines she saved
           ├─ stories            "Tell me what happened" (children's names removed)
           └─ group_members ── groups   practice groups of up to 5 from her centre (named, not anonymous)
 moments ── turns                scripts, editable in the admin console
@@ -222,18 +221,6 @@ class LearnerProfile(Base):
     band: Mapped[int] = mapped_column(Integer, default=1)  # 1–4, internal only
     replies_counted: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
-
-
-class PhrasebookEntry(Base):
-    __tablename__ = "phrasebook"
-    __table_args__ = (UniqueConstraint("learner_id", "text"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    learner_id: Mapped[int] = mapped_column(ForeignKey("learners.id", ondelete="CASCADE"), index=True)
-    text: Mapped[str] = mapped_column(String(400))
-    source: Mapped[str] = mapped_column(String(10))  # hint | fix | lesson | story
-    moment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
 
 
 class Story(Base):

@@ -5,7 +5,6 @@ import type {
   Moment,
   MomentId,
   OnboardingInput,
-  Phrase,
   Preferences,
   PreferencesUpdate,
   Progress,
@@ -35,7 +34,7 @@ export interface TutorApi {
   onboard(input: OnboardingInput): Promise<Preferences>;
   getPreferences(): Promise<Preferences>;
   savePreferences(update: PreferencesUpdate): Promise<Preferences>;
-  /** Deletes her practice history, stories and phrasebook (keeps her consent). */
+  /** Deletes her practice history and stories (keeps her consent). */
   deleteMyData(): Promise<void>;
   getProgress(): Promise<Progress>;
   getMoment(momentId: MomentId): Promise<Moment>;
@@ -48,9 +47,6 @@ export interface TutorApi {
   advance(momentId: MomentId): Promise<Run>;
   /** Summary of the latest completed run. */
   getSummary(momentId: MomentId): Promise<Summary>;
-  getPhrasebook(): Promise<Phrase[]>;
-  savePhrase(text: string, momentId?: MomentId | null): Promise<Phrase>;
-  deletePhrase(id: number): Promise<void>;
   getStories(): Promise<Story[]>;
   /** "Tell me what happened", typed. Spoken stories go over the realtime socket. */
   tellStory(text: string): Promise<Story>;

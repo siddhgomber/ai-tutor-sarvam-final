@@ -5,7 +5,6 @@ import { changeAnchor, closestSentence, closestSpan, condenseDiff, diffWords } f
 import { groupSlips, slipsOf, type SlipView } from '@/lib/slips';
 import type { Character, GrammarFix, Reply } from '@/types/tutor';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, RetryIcon, SparkleIcon, SpeakerIcon } from '@/components/ui/Icons';
-import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { Face } from './Portrait';
 import { useSpeech } from '@/lib/speech';
@@ -454,12 +453,10 @@ function correctedReply(transcript: string, fix: GrammarFix, corrected?: string 
  */
 export const CorrectionCard = memo(function CorrectionCard({
   reply,
-  momentId,
   onRetry,
   onListen,
 }: {
   reply: Reply;
-  momentId?: string;
   onRetry: () => void;
   /** Plays the better sentence (defaults to the speaker store). */
   onListen?: () => void;
@@ -477,7 +474,6 @@ export const CorrectionCard = memo(function CorrectionCard({
   const lineActions = (text: string, key: string) => (
     <span className="flex shrink-0 flex-col gap-1.5">
       <SpeakerButton text={text} speechId={`fix:${reply.turnId}:${reply.attempt}:${key}`} size="sm" />
-      <SaveLineButton text={text} momentId={momentId} size="sm" />
     </span>
   );
 

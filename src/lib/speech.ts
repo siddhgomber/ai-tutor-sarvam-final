@@ -54,7 +54,7 @@ function stageWhenReady(): Promise<StageSpeaker | null> {
 
 interface SpeechState {
   speakingId: string | null;
-  /** `url`: a GET audio URL for this line (the phrasebook's, kept by the service worker offline). */
+  /** `url`: an optional GET audio URL for this line. */
   speak: (text: string, id?: string, url?: string) => void;
   stop: () => void;
 }

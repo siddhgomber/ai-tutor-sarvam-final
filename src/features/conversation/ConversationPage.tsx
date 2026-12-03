@@ -168,7 +168,7 @@ export default function ConversationPage() {
 
           {phase === 'feedback' && c.reply && !c.isBaseline && (
             <div className="mt-[11.5px]">
-              <CorrectionCard reply={c.reply} momentId={moment.id} onRetry={sayAgain} />
+              <CorrectionCard reply={c.reply} onRetry={sayAgain} />
             </div>
           )}
 

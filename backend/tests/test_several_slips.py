@@ -133,7 +133,7 @@ def test_live_tool_takes_a_list_of_slips_and_validates_it() -> None:
     assert [m.better for m in story.more_fixes] == ["She eats well."]
 
 
-def test_reply_summary_and_phrasebook_carry_every_slip(learner: TestClient) -> None:
+def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     r = learner.post(
         "/api/tutor/moments/morning-greeting/replies",
@@ -152,9 +152,9 @@ def test_reply_summary_and_phrasebook_carry_every_slip(learner: TestClient) -> N
     ]
     assert feedback["corrected"] == "Don’t worry, she will settle quickly. She has her favourite toy."
 
-    # Every corrected line can be heard and saved.
+    # Every corrected line can be heard.
     for text in ("She has her favourite toy.", feedback["corrected"]):
-        assert learner.post("/api/tutor/phrasebook", json={"text": text}, headers=CSRF).status_code == 201
+        assert learner.post("/api/tutor/voice", json={"text": text}, headers=CSRF).status_code in (200, 204)
 
     # Finish the run: the summary keeps both slips for that line.
     while not run["completed"]:

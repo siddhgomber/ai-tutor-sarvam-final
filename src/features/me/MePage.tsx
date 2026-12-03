@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { useCertificate, useHome, usePhrasebook, useProgress } from '@/hooks/queries';
+import { useCertificate, useHome, useProgress } from '@/hooks/queries';
 import { useTabBack } from '@/hooks/useTabBack';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
@@ -16,7 +16,6 @@ export default function MePage() {
   const home = useHome();
   const progress = useProgress();
   const certificate = useCertificate();
-  const phrases = usePhrasebook();
   const back = useTabBack();
   const error = home.error ?? progress.error;
 
@@ -51,7 +50,7 @@ export default function MePage() {
               </div>
             </section>
 
-            <dl className="mt-3 grid grid-cols-2 gap-2.5">
+            <dl className="mt-3 grid grid-cols-3 gap-2.5">
               <Stat
                 label={t.me.snowflakes}
                 value={`${home.data.snowflakes.total}`}
@@ -63,7 +62,6 @@ export default function MePage() {
                 label={t.me.momentsDone}
                 value={`${progress.data.moments.filter((m) => m.kind !== 'baseline' && m.status === 'done').length}`}
               />
-              <Stat label={t.me.linesSaved} value={phrases.data ? `${phrases.data.length}` : '–'} />
             </dl>
 
             <p className="mt-2 px-1 text-center text-[12.5px] leading-[18px] text-ink-2">{t.snowflakes.how}</p>

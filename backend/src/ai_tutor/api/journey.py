@@ -18,8 +18,6 @@ from ..schemas import (
     HomeOut,
     MomentOut,
     OnboardingIn,
-    PhraseIn,
-    PhraseOut,
     PreferencesIn,
     PreferencesOut,
     ProgressOut,
@@ -73,7 +71,7 @@ async def put_preferences(body: PreferencesIn, db: DB, learner: CurrentLearner) 
 
 @router.delete("/me/data", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_my_data(db: DB, learner: CurrentLearner) -> Response:
-    """FR-39: delete her practice history, stories, phrasebook and hidden profile."""
+    """FR-39: delete her practice history, stories and hidden profile."""
     await svc.delete_my_data(db, learner)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -184,35 +182,6 @@ async def voice(body: VoiceIn, request: Request, db: DB, learner: CurrentLearner
     204 = voice is switched off on this server (offline mode): the browser uses its own voice.
     """
     return await _voice(request, db, learner, body.text.strip())
-
-
-# ---- phrasebook (FR-22) ---------------------------------------------------------------------------
-
-
-@router.get("/phrasebook", response_model=list[PhraseOut])
-async def phrasebook(db: DB, learner: CurrentLearner) -> list[PhraseOut]:
-    return await svc.phrasebook(db, learner)
-
-
-@router.post("/phrasebook", response_model=PhraseOut, status_code=status.HTTP_201_CREATED)
-async def save_phrase(body: PhraseIn, db: DB, learner: CurrentLearner) -> PhraseOut:
-    return await svc.save_phrase(db, learner, body.text, body.moment_id)
-
-
-@router.delete("/phrasebook/{phrase_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_phrase(phrase_id: int, db: DB, learner: CurrentLearner) -> Response:
-    await db.delete(await svc.phrase(db, learner, phrase_id))
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.get("/phrasebook/{phrase_id}/voice", responses=AUDIO_RESPONSES, response_class=Response)
-async def phrase_voice(phrase_id: int, request: Request, db: DB, learner: CurrentLearner) -> Response:
-    """GET, so the service worker can keep it for offline use (the line never changes)."""
-    row = await svc.phrase(db, learner, phrase_id)
-    response = await _voice(request, db, learner, row.text)
-    if response.status_code == status.HTTP_200_OK:
-        response.headers["Cache-Control"] = "private, max-age=2592000, immutable"
-    return response
 
 
 # ---- "Tell me what happened" (FR-18) ---------------------------------------------------------------

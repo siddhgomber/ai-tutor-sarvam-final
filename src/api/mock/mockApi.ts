@@ -11,7 +11,6 @@ import {
   type Moment,
   type MomentId,
   type MomentProgress,
-  type Phrase,
   type Preferences,
   type Progress,
   type SnowflakeItem,
@@ -57,7 +56,6 @@ const MockStateSchema = z.object({
   hardestMomentId: z.nullable(z.string()),
   practiceDays: z.array(z.string()),
   levels: z.record(z.string(), z.number()),
-  phrasebook: z.array(z.object({ id: z.number(), text: z.string(), source: z.string(), momentId: z.nullable(z.string()), createdAt: z.string() })),
   stories: z.array(StorySchema),
   certificateEarnedAt: z.nullable(z.string()),
   nextId: z.number(),
@@ -73,7 +71,6 @@ const emptyState = (): MockState => ({
   hardestMomentId: null,
   practiceDays: [],
   levels: {},
-  phrasebook: [],
   stories: [],
   certificateEarnedAt: null,
   nextId: 1,
@@ -314,17 +311,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
   };
   const groupStatus = (state: MockState): GroupStatus => ({ group: groupOf(state), canJoin: true });
 
-  const allowedLine = (state: MockState, text: string): string | null => {
-    for (const m of MOMENTS) {
-      if (m.turns.some((t) => (t.hint.kind === 'sentence' ? t.hint.text === text : t.hint.options.includes(text)))) return 'hint';
-      if (m.lesson?.phrases.some((p) => p.text === text)) return 'lesson';
-    }
-    const fixes = Object.values(state.runs).flatMap((runs) => runs.flatMap((r) => r.replies.map((x) => x.feedback.fix?.better)));
-    if (fixes.includes(text)) return 'fix';
-    if (state.stories.some((s) => s.betterLine === text || s.fix?.better === text)) return 'story';
-    return null;
-  };
-
   return {
     async getHome(): Promise<Home> {
       const state = load();
@@ -559,29 +545,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
           return { earned: items.reduce((n, i) => n + i.amount, 0), items, week: snowflakesOf(state, weekStartIso()) };
         })(),
       });
-    },
-
-    async getPhrasebook(): Promise<Phrase[]> {
-      return wait([...load().phrasebook].reverse());
-    },
-
-    async savePhrase(text, momentId) {
-      const state = load();
-      const existing = state.phrasebook.find((p) => p.text === text.trim());
-      if (existing) return wait(existing);
-      const source = allowedLine(state, text.trim());
-      if (!source) throw new ApiError('Only lines from your practice can be saved', 404, 'not_found');
-      const phrase: Phrase = { id: state.nextId++, text: text.trim(), source, momentId: momentId ?? null, createdAt: new Date().toISOString() };
-      state.phrasebook.push(phrase);
-      save(state);
-      return wait(phrase);
-    },
-
-    async deletePhrase(id) {
-      const state = load();
-      state.phrasebook = state.phrasebook.filter((p) => p.id !== id);
-      save(state);
-      return wait(undefined);
     },
 
     async getStories() {

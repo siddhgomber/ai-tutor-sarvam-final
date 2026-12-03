@@ -1,4 +1,4 @@
-"""Learner-facing features around practice: home, onboarding and preferences, phrasebook, "Tell me
+"""Learner-facing features around practice: home, onboarding and preferences, "Tell me
 what happened", certificate, delete my data, and the nudge feed for the host app.
 Everything here is hers only — nothing is exposed to centre heads or the admin console.
 """
@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import utcnow
@@ -19,7 +18,6 @@ from ..models import (
     Learner,
     LearnerProfile,
     MomentLevel,
-    PhrasebookEntry,
     PracticeDay,
     Reply,
     Run,
@@ -31,7 +29,6 @@ from ..schemas import (
     HomeOut,
     LearnerOut,
     OnboardingIn,
-    PhraseOut,
     PreferencesIn,
     PreferencesOut,
     ProgrammeOut,
@@ -161,21 +158,21 @@ async def update_preferences(db: AsyncSession, learner: Learner, body: Preferenc
 
 
 async def delete_my_data(db: AsyncSession, learner: Learner) -> None:
-    """FR-39: her practice history (transcripts), stories, phrasebook, levels, hidden profile and group
+    """FR-39: her practice history (transcripts), stories, levels, hidden profile and group
     membership — all gone. Her consent and preferences stay so she isn't asked again. (Audio is never stored.)"""
-    for model in (Run, Story, PhrasebookEntry, PracticeDay, MomentLevel, LearnerProfile):
+    for model in (Run, Story, PracticeDay, MomentLevel, LearnerProfile):
         await db.execute(delete(model).where(model.learner_id == learner.id))
     await groups.leave(db, learner)  # her snowflakes are gone too, so she leaves her group
     learner.certificate_earned_at = None
     await db.flush()
 
 
-# ---- what may be spoken or saved ------------------------------------------------------------------
+# ---- what may be spoken -------------------------------------------------------------------------
 
 
 async def allowed_source(db: AsyncSession, learner: Learner, text: str) -> str | None:
     """Lines the app shows this learner: model replies and lesson phrases, her own fixes and story
-    lines. Anything else is refused, so voice and phrasebook can't be used for arbitrary text."""
+    lines. Anything else is refused, so the voice can't be used for arbitrary text."""
     for m in await published_moments(db):
         for t in m.turns:
             if text == t.hint_text or text in (t.hint_options or []):
@@ -209,52 +206,6 @@ async def allowed_source(db: AsyncSession, learner: Learner, text: str) -> str |
         if text == corrected or any(m.better == text for m in slips_of(more)):
             return "story"
     return None
-
-
-# ---- phrasebook ----------------------------------------------------------------------------------
-
-PHRASEBOOK_LIMIT = 200
-
-
-def phrase_out(p: PhrasebookEntry) -> PhraseOut:
-    return PhraseOut.model_validate(p)
-
-
-async def phrasebook(db: AsyncSession, learner: Learner) -> list[PhraseOut]:
-    rows = await db.scalars(
-        select(PhrasebookEntry).where(PhrasebookEntry.learner_id == learner.id).order_by(PhrasebookEntry.id.desc())
-    )
-    return [phrase_out(p) for p in rows]
-
-
-async def save_phrase(db: AsyncSession, learner: Learner, text: str, moment_id: str | None) -> PhraseOut:
-    text = text.strip()
-    existing = await db.scalar(
-        select(PhrasebookEntry).where(PhrasebookEntry.learner_id == learner.id, PhrasebookEntry.text == text)
-    )
-    if existing:
-        return phrase_out(existing)
-    source = await allowed_source(db, learner, text)
-    if source is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Only lines from your practice can be saved")
-    count = len(list(await db.scalars(select(PhrasebookEntry.id).where(PhrasebookEntry.learner_id == learner.id))))
-    if count >= PHRASEBOOK_LIMIT:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Your phrasebook is full. Remove a line to add another.")
-    row = PhrasebookEntry(learner_id=learner.id, text=text, source=source, moment_id=moment_id)
-    db.add(row)
-    try:
-        await db.flush()
-    except IntegrityError:  # saved twice at the same moment
-        await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Already saved") from None
-    return phrase_out(row)
-
-
-async def phrase(db: AsyncSession, learner: Learner, phrase_id: int) -> PhrasebookEntry:
-    row = await db.get(PhrasebookEntry, phrase_id)
-    if row is None or row.learner_id != learner.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not in your phrasebook")
-    return row
 
 
 # ---- stories -------------------------------------------------------------------------------------

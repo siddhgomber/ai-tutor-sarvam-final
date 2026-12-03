@@ -10,7 +10,6 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
 import { HeroCard } from '@/components/ui/Card';
 import { Pill } from '@/components/ui/Pill';
-import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { lookFor } from '@/features/conversation/portraitLook';
 import { preloadAvatar } from '@/features/conversation/preloadAvatar';
@@ -59,7 +58,6 @@ export default function LearnPage() {
                     <p className="text-[16px] leading-6 font-semibold">“{p.text}”</p>
                   </div>
                   <SpeakerButton text={p.text} speechId={`lesson:${momentId}:${i}`} />
-                  <SaveLineButton text={p.text} momentId={momentId} />
                 </li>
               ))}
             </ul>

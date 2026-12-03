@@ -48,7 +48,7 @@ Decisions taken with the product owner for this stage:
 | 19 | Keep her words, change the minimum | P0 | ✅ | Evaluator and Live prompts |
 | 20 | Learns her favourite phrases | P2 | — | |
 | 21 | Private trends, no grades | P0 | ✅ | Progress: "Gently, Over Time" (days, fillers, slips) |
-| 22 | Offline phrasebook | P1 | ✅ | `/phrasebook`; service worker keeps lines and their audio |
+| 22 | Offline phrasebook | P1 | ✗ | Removed (Dec 2026) with the bottom nav; table dropped in migration 0008 |
 | 23 | Certificate she chooses to share | P1 | ✅ | `/certificate` after 15 practice days + every programme moment; PNG / share |
 | 24 | Private school-day streak | P1 | ✅ | Mon–Fri, holidays skipped, one free miss a week |
 | 25 | Groups of 4–5, same centre, similar level | P2 | ◑ | `/group`: up to 5, same centre (from `/in?centre=`); formed by invite code, not matched by level |
@@ -93,7 +93,7 @@ first time with few fillers. Levels never go down.
 | Audio | never stored | never stored | never stored |
 | Stories ("Tell me what happened") | ✅ | ✗ | ✗ |
 | Hidden level / profile | ✗ | ✗ | ✗ |
-| Phrasebook, streak, certificate | ✅ | ✗ | ✗ |
+| Streak, certificate | ✅ | ✗ | ✗ |
 
 Her voice is processed live by Gemini (realtime) and is **never recorded or stored** — not on the
 server, not in the database, not in logs. Only the transcript of what she said, the feedback and

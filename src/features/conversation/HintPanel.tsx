@@ -2,7 +2,6 @@ import { memo, useId, useState } from 'react';
 import { t } from '@/i18n';
 import type { Hint } from '@/types/tutor';
 import { BulbIcon, ChevronDownIcon, ChevronUpIcon } from '@/components/ui/Icons';
-import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { startersOf } from '@/lib/starters';
 
@@ -72,7 +71,6 @@ export const HintPanel = memo(function HintPanel({
             <p className="mt-[0.5px] text-[16.4px] leading-[23.1px] font-bold text-ink">“{answer}”</p>
             <span className="sr-only">
               <SpeakerButton text={answer} speechId={`hint:${turnId}`} size="sm" />
-              <SaveLineButton text={answer} size="sm" />
             </span>
           </div>
         ) : (

@@ -127,16 +127,6 @@ describe('mock tutor API', () => {
     expect(reply).toMatchObject({ typed: true, feedback: { heard: true } });
   });
 
-  it('phrasebook keeps only lines from practice', async () => {
-    const a = api();
-    const moment = await a.getMoment('morning-greeting');
-    const line = moment.lesson!.phrases[0]!.text;
-    await a.savePhrase(line, 'morning-greeting');
-    await a.savePhrase(line);
-    expect((await a.getPhrasebook()).map((p) => p.text)).toEqual([line]);
-    await expect(a.savePhrase('anything')).rejects.toMatchObject({ code: 'not_found' });
-  });
-
   it('stories remove names and count as a practice day', async () => {
     const a = api();
     const story = await a.tellStory('A boy named Rohan cried and I said he eat well.');

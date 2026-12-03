@@ -1,4 +1,4 @@
-"""The ELSA MVP features: programme days, streak, hidden levels, onboarding, baseline, phrasebook,
+"""The ELSA MVP features: programme days, streak, hidden levels, onboarding, baseline,
 "Tell me what happened", certificate, transcripts-only storage, delete my data and the nudge feed."""
 
 from __future__ import annotations
@@ -169,30 +169,6 @@ def test_preferences(app_client: TestClient) -> None:
     assert r.json()["nudgeTime"] is None
 
 
-# ---- phrasebook -----------------------------------------------------------------------------------
-
-
-def test_phrasebook_saves_only_practice_lines(app_client: TestClient) -> None:
-    enter(app_client)
-    moment = app_client.get("/api/tutor/moments/morning-greeting").json()
-    lesson_line = moment["lesson"]["phrases"][0]["text"]
-    r = app_client.post(
-        "/api/tutor/phrasebook", json={"text": lesson_line, "momentId": "morning-greeting"}, headers=CSRF
-    )
-    assert r.status_code == 201 and r.json()["source"] == "lesson"
-    again = app_client.post("/api/tutor/phrasebook", json={"text": lesson_line}, headers=CSRF)
-    assert again.json()["id"] == r.json()["id"]  # saving twice is harmless
-    assert app_client.post("/api/tutor/phrasebook", json={"text": "Anything at all"}, headers=CSRF).status_code == 404
-    entries = app_client.get("/api/tutor/phrasebook").json()
-    assert [e["text"] for e in entries] == [lesson_line]
-    voice = app_client.get(f"/api/tutor/phrasebook/{entries[0]['id']}/voice")
-    assert voice.status_code == 200 and "immutable" in voice.headers["cache-control"]  # kept offline
-    assert app_client.delete(f"/api/tutor/phrasebook/{entries[0]['id']}", headers=CSRF).status_code == 204
-    assert app_client.get("/api/tutor/phrasebook").json() == []
-    enter(app_client, "other", "Other Teacher")
-    assert app_client.get(f"/api/tutor/phrasebook/{entries[0]['id']}/voice").status_code == 404
-
-
 # ---- "Tell me what happened" ----------------------------------------------------------------------
 
 
@@ -205,8 +181,9 @@ def test_story_removes_names_coaches_and_counts_as_practice(app_client: TestClie
     ).json()
     assert story["heard"] is True and "Rohan" not in story["transcript"]
     assert story["fix"]["wrong"] == "he eat" and story["tip"] and story["betterLine"]
-    saved = app_client.post("/api/tutor/phrasebook", json={"text": story["betterLine"]}, headers=CSRF)
-    assert saved.json()["source"] == "story"
+    # Her better line can be heard aloud; any other text can't.
+    assert app_client.post("/api/tutor/voice", json={"text": story["betterLine"]}, headers=CSRF).status_code == 200
+    assert app_client.post("/api/tutor/voice", json={"text": "Anything at all"}, headers=CSRF).status_code == 404
     assert app_client.get("/api/tutor/home").json()["programme"]["daysPractised"] == 1
     assert len(app_client.get("/api/tutor/stories").json()) == 1
     assert app_client.delete(f"/api/tutor/stories/{story['id']}", headers=CSRF).status_code == 204

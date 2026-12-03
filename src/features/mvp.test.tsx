@@ -25,7 +25,6 @@ describe('Learn step', () => {
     expect(await screen.findByRole('heading', { name: 'Drop-off: calm and clear' })).toBeInTheDocument();
     expect(screen.getByText('“Just to confirm: five ml at eleven?”')).toBeInTheDocument();
     expect(screen.getByText(/Use “will” for promises/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save to phrasebook: Just to confirm: five ml at eleven?' }));
     await user.click(screen.getByRole('button', { name: 'Start the role-play' }));
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/moments/morning-greeting'));
   });
@@ -53,18 +52,6 @@ describe('Tell me what happened', () => {
     expect(screen.getByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Tell another' }));
     expect(await screen.findByRole('heading', { name: 'Earlier stories' })).toBeInTheDocument();
-  });
-});
-
-describe('Phrasebook', () => {
-  it('lists saved lines and removes them', async () => {
-    const user = userEvent.setup();
-    const api = testApi();
-    await api.savePhrase('Thank you for letting me know.');
-    renderRoute('/phrasebook', api);
-    expect(await screen.findByText('“Thank you for letting me know.”')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Remove: Thank you for letting me know.' }));
-    expect(await screen.findByRole('heading', { name: 'Your phrasebook is waiting' })).toBeInTheDocument();
   });
 });
 

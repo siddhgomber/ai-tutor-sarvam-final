@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 // One variable font file covers every weight we use (400–800): one download instead of four.
 import '@fontsource-variable/nunito/wght.css';
 import './styles/index.css';
-import { apiMode, createApi } from './api/client';
+import { createApi } from './api/client';
 import { App } from './app/App';
 import { initTheme } from './lib/theme';
 import { reloadOnStaleChunks } from './lib/staleChunks';
@@ -25,9 +25,10 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-// Offline phrasebook (production, real backend only; dev servers and the demo build skip it).
-if (import.meta.env.PROD && apiMode === 'http' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => undefined);
-  });
+// The old offline phrasebook registered a service worker; remove it (and its caches) where it lingers.
+if ('serviceWorker' in navigator) {
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then((all) => Promise.all(all.map((r) => r.unregister())))
+    .catch(() => undefined);
 }

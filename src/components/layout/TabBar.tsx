@@ -1,19 +1,18 @@
 import { Link } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { HomeIcon, MeIcon, PhrasebookIcon, PractiseIcon } from '@/components/ui/Icons';
+import { HomeIcon, MeIcon, PractiseIcon } from '@/components/ui/Icons';
 
-export type Tab = 'home' | 'practise' | 'phrasebook' | 'me';
+export type Tab = 'home' | 'practise' | 'me';
 
 const TABS: { id: Tab; to: string; Icon: typeof HomeIcon }[] = [
   { id: 'home', to: '/', Icon: HomeIcon },
   { id: 'practise', to: '/practise', Icon: PractiseIcon },
-  { id: 'phrasebook', to: '/phrasebook', Icon: PhrasebookIcon },
   { id: 'me', to: '/me', Icon: MeIcon },
 ];
 
 /**
- * The four main screens. Buddy's World navigation style: grey rounded outline icons; the active
+ * The main screens. Buddy's World navigation style: grey rounded outline icons; the active
  * tab's icon fills in white on a blue pill with a bold label.
  */
 export function TabBar({ active }: { active: Tab }) {

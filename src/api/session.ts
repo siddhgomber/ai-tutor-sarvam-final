@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { clearOfflineData } from '@/lib/offline';
 
 /**
  * Set when the backend says the session cookie is gone (403). The app then shows the
@@ -9,6 +8,5 @@ import { clearOfflineData } from '@/lib/offline';
 export const useSessionLost = create<{ lost: boolean }>(() => ({ lost: false }));
 
 export function notifySessionLost() {
-  clearOfflineData();
   useSessionLost.setState({ lost: true });
 }

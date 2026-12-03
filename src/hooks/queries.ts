@@ -1,14 +1,12 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '@/api/ApiContext';
-import { clearOfflineData } from '@/lib/offline';
 import type { SubmitReplyInput } from '@/api/types';
 import type { GroupStatus, MomentId, OnboardingInput, PreferencesUpdate, Reply, Run } from '@/types/tutor';
 
 export const queryKeys = {
   home: ['home'] as const,
   preferences: ['preferences'] as const,
-  phrasebook: ['phrasebook'] as const,
   stories: ['stories'] as const,
   certificate: ['certificate'] as const,
   progress: ['progress'] as const,
@@ -67,32 +65,8 @@ export function useDeleteMyData() {
   return useMutation({
     mutationFn: () => api.deleteMyData(),
     onSuccess: () => {
-      clearOfflineData();
       void qc.invalidateQueries();
     },
-  });
-}
-
-export function usePhrasebook() {
-  const api = useApi();
-  return useQuery({ queryKey: queryKeys.phrasebook, queryFn: () => api.getPhrasebook() });
-}
-
-export function useSavePhrase() {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ text, momentId }: { text: string; momentId?: MomentId | null }) => api.savePhrase(text, momentId),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.phrasebook }),
-  });
-}
-
-export function useDeletePhrase() {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => api.deletePhrase(id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.phrasebook }),
   });
 }
 

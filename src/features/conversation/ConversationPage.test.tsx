@@ -198,7 +198,6 @@ describe('Conversation', () => {
     expect(agreement).toHaveTextContent(/Try\s+She have many friends and he likes the songs\./);
     // Then her whole reply with every fix, which she can hear and save too.
     expect(card).toHaveTextContent(/All together\s*Don’t worry, she will settle quickly\. She has many friends and he likes the songs\./);
-    expect(within(card).getByRole('button', { name: /Save to phrasebook: Don’t worry, she will settle quickly\. She has/ })).toBeInTheDocument();
     // Every slip is marked in her own words in the chat.
     const marks = screen.getByRole('list', { name: 'Conversation so far' }).querySelectorAll('mark');
     expect([...marks].map((m) => m.textContent)).toEqual(['(mistake: settle)', '(mistake: have)', '(mistake: like)']);

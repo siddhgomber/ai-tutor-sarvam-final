@@ -11,7 +11,6 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Confetti } from '@/components/ui/Confetti';
 import { CheckIcon } from '@/components/ui/Icons';
-import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { CategoryBadge, HighlightedText, ListenPill, SaidTry } from '@/features/conversation/ChatBubbles';
 import { Face } from '@/features/conversation/Portrait';
@@ -234,7 +233,6 @@ function PractiseList({ summary }: { summary: Summary }) {
               </div>
               <span className="flex shrink-0 flex-col gap-1.5">
                 <SpeakerButton text={item.corrected ?? ''} speechId={`summary:${item.turnId}:together`} />
-                <SaveLineButton text={item.corrected ?? ''} momentId={summary.momentId} />
               </span>
             </li>
           ))}

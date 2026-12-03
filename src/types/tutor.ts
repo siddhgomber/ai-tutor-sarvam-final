@@ -281,16 +281,7 @@ export interface OnboardingInput {
   hardestMomentId: string | null;
 }
 
-// ---- phrasebook, stories, certificate ------------------------------------------------------------
-
-export const PhraseSchema = z.object({
-  id: z.int(),
-  text: z.string(),
-  source: z.string(),
-  momentId: z.nullable(z.string()),
-  createdAt: z.string(),
-});
-export type Phrase = z.infer<typeof PhraseSchema>;
+// ---- stories, certificate ----------- ------------------------------------------------------------
 
 export const StorySchema = z.object({
   id: z.nullable(z.int()),

@@ -93,14 +93,6 @@ export const BookIcon = (p: IconProps) => (
     <path d="M4 5.5v16M8 7h8" />
   </Icon>
 );
-export const BookmarkIcon = (p: IconProps & { filled?: boolean }) => {
-  const { filled, ...rest } = p;
-  return (
-    <Icon fill={filled ? 'currentColor' : 'none'} {...rest}>
-      <path d="M6 3h12v18l-6-4-6 4z" />
-    </Icon>
-  );
-};
 export const BoltIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
@@ -201,14 +193,6 @@ export const PractiseIcon = ({ filled, ...p }: TabIconProps) => (
       fill={filled ? 'currentColor' : 'none'}
     />
     <path d="M9.5 9v3.4M12 7.6v6.2M14.5 9v3.4" stroke={filled ? 'var(--tab-ink, #fff)' : 'currentColor'} />
-  </Icon>
-);
-
-export const PhrasebookIcon = ({ filled, ...p }: TabIconProps) => (
-  <Icon {...p}>
-    <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5Z" fill={filled ? 'currentColor' : 'none'} />
-    <path d="M5 20.5A2.5 2.5 0 0 0 7.5 23H19v-5" />
-    <path d="M10 3v7l2-1.4 2 1.4V3" stroke={filled ? 'var(--tab-ink, #fff)' : 'currentColor'} fill="none" />
   </Icon>
 );
 

@@ -4,7 +4,6 @@ import {
   GroupStatusSchema,
   HomeSchema,
   MomentSchema,
-  PhraseSchema,
   PreferencesSchema,
   ProgressSchema,
   ReplySchema,
@@ -27,7 +26,6 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  *   POST /api/tutor/moments/{id}/advance          → Run
  *   GET  /api/tutor/moments/{id}/summary          → Summary
  *   GET  /api/tutor/home · POST /onboarding · GET/PUT /preferences · DELETE /me/data
- *   GET/POST /api/tutor/phrasebook · DELETE /phrasebook/{id} · GET /phrasebook/{id}/voice (offline)
  *   GET/POST /api/tutor/stories · DELETE /stories/{id} · GET /api/tutor/certificate
  *   POST /api/tutor/voice                         { text } → audio/wav (Gemini's voice; see lib/audio/voice.ts)
  *   WS   /ws/practice/{id}                        realtime reply capture (see hooks/useLiveReply.ts)
@@ -164,10 +162,6 @@ export function createHttpApi(baseUrl = ''): TutorApi {
     },
     advance: (id) => request(`${momentPath(id)}/advance`, RunSchema, { method: 'POST' }),
     getSummary: (id) => request(`${momentPath(id)}/summary`, SummarySchema),
-    getPhrasebook: () => request(`${root}/phrasebook`, z.array(PhraseSchema)),
-    savePhrase: (text, momentId) =>
-      request(`${root}/phrasebook`, PhraseSchema, { method: 'POST', body: json({ text, momentId: momentId ?? null }) }),
-    deletePhrase: (id) => noContent(`${root}/phrasebook/${id}`),
     getStories: () => request(`${root}/stories`, z.array(StorySchema)),
     tellStory: (text) => request(`${root}/stories`, StorySchema, { method: 'POST', body: json({ text }), timeoutMs: REPLY_TIMEOUT_MS }),
     deleteStory: (id) => noContent(`${root}/stories/${id}`),
@@ -181,7 +175,3 @@ export function createHttpApi(baseUrl = ''): TutorApi {
   };
 }
 
-/** URLs the page fetches directly (audio elements, the offline cache). */
-export const audioUrls = {
-  phraseVoice: (id: number) => `${(import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')}/api/tutor/phrasebook/${id}/voice`,
-};

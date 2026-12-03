@@ -170,7 +170,7 @@ test.describe('dark appearance', () => {
     await expect(page.getByRole('heading', { name: '2 grammar fixes' })).toBeVisible();
     await expectAccessible(page);
 
-    for (const path of ['/practise', '/me', '/group', '/progress', '/phrasebook', '/rehearse', '/certificate', '/settings']) {
+    for (const path of ['/practise', '/me', '/group', '/progress', '/rehearse', '/certificate', '/settings']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       await expectAccessible(page);

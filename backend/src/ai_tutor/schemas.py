@@ -309,20 +309,7 @@ class OnboardingIn(Camel):
     hardest_moment_id: str | None = Field(default=None, max_length=64)
 
 
-# ---- phrasebook, stories, certificate ------------------------------------------------------------
-
-
-class PhraseIn(Camel):
-    text: str = Field(min_length=1, max_length=400)
-    moment_id: str | None = Field(default=None, max_length=64)
-
-
-class PhraseOut(Camel):
-    id: int
-    text: str
-    source: str
-    moment_id: str | None
-    created_at: datetime
+# ---- stories, certificate ---------------------------------------------------------------------
 
 
 class StoryOut(Camel):
