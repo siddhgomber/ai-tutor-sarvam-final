@@ -1,6 +1,6 @@
 {
   "$comment": "Practice scripts (draft for academic-team review) — single source for the browser mock and the FastAPI backend. kind: programme (the 15-day course, by week) | anytime (rehearse on demand) | baseline (first friendly chat). minLevel: 1 calm · 2 surprise follow-up · 3 worried · 4 upset or fast-talking. knownFixes.pattern is a case-insensitive regex. Bump \"version\" to push script changes into existing databases.",
-  "version": 3,
+  "version": 4,
   "learner": {
     "firstName": "Priya"
   },
@@ -24,7 +24,12 @@
           "parentLine": "Good morning, Priya ma’am! Ria is a little nervous today.",
           "hint": {
             "kind": "sentence",
-            "text": "Good morning! Don’t worry, she will settle in quickly. We will start with her favourite songs."
+            "text": "Good morning! Don’t worry, she will settle in quickly. We will start with her favourite songs.",
+            "starters": [
+              "Good morning! Don’t worry…",
+              "She will…",
+              "We will start with…"
+            ]
           },
           "videoUrl": null,
           "demoReply": "Good morning. Don’t worry, she settle quickly.",
@@ -32,7 +37,11 @@
             {
               "pattern": "\\bshe settle\\b",
               "wrong": "settle",
-              "better": "She will settle in quickly."
+              "better": "Don’t worry, she will settle quickly.",
+              "tip": "Use “will” for something that happens later: “I will call you.”",
+              "category": "tense",
+              "natural": "…she will settle in quickly.",
+              "praise": "You answered her worry clearly"
             }
           ],
           "minLevel": 1
@@ -53,7 +62,7 @@
               "better": "Sure. Just to confirm: five ml of the cough syrup at eleven o’clock?"
             }
           ],
-          "minLevel": 1
+          "minLevel": 2
         },
         {
           "id": "mg-2",
@@ -64,7 +73,8 @@
           },
           "videoUrl": null,
           "demoReply": "That is normal in the first week. Many children feel this way, and it gets better every day.",
-          "minLevel": 1
+          "minLevel": 1,
+          "praise": "You answered her worry and said what happens next"
         },
         {
           "id": "mg-allergy",
@@ -89,15 +99,21 @@
           "parentLine": "Can I stay with her for ten minutes?",
           "hint": {
             "kind": "sentence",
-            "text": "Yes, you can stay for a few minutes. Then a short, happy goodbye works best."
+            "text": "Yes, you can stay for a few minutes. Then a short, happy goodbye works best.",
+            "starters": [
+              "Yes, you can stay…",
+              "A short goodbye…"
+            ]
           },
           "videoUrl": null,
-          "demoReply": "Yes, you can stay. Then short goodbye is best.",
+          "demoReply": "Yes, you can stay few minutes. Then a short goodbye is best.",
           "knownFixes": [
             {
-              "pattern": "\\bshort goodbye is best\\b",
-              "wrong": "short goodbye is best",
-              "better": "A short, happy goodbye works best."
+              "pattern": "\\bstay few minutes\\b",
+              "wrong": "few minutes",
+              "better": "Yes, you can stay a few minutes.",
+              "tip": "Say “a few” for a small number: “a few minutes”.",
+              "category": "article"
             }
           ],
           "minLevel": 1
@@ -122,13 +138,13 @@
         },
         {
           "id": "mg-4",
-          "parentLine": "What if she asks for me during the day?",
+          "parentLine": "Will you call me if she cries?",
           "hint": {
             "kind": "sentence",
-            "text": "We will comfort her and keep her busy. I will call you if she needs you."
+            "text": "Yes, I will call you if she is upset."
           },
           "videoUrl": null,
-          "demoReply": "We will comfort her and keep her busy. I will call you if she needs you.",
+          "demoReply": "Yes, I will call you if she is upset.",
           "minLevel": 1
         },
         {
@@ -163,13 +179,13 @@
         },
         {
           "id": "mg-5",
-          "parentLine": "Thank you, ma’am. What time should I pick her up?",
+          "parentLine": "Thank you, ma’am. Bye, Ria!",
           "hint": {
             "kind": "sentence",
-            "text": "Please come at twelve thirty. I will tell you how her day went."
+            "text": "Bye! See you at pick-up."
           },
           "videoUrl": null,
-          "demoReply": "Please come at twelve thirty. I will tell you how her day went.",
+          "demoReply": "Bye! See you at pick-up.",
           "minLevel": 1
         }
       ],
@@ -475,17 +491,19 @@
         },
         {
           "id": "pm-5",
-          "parentLine": "What about numbers? Can she do maths?",
+          "parentLine": "How is Anaya doing in class? Is she learning her numbers?",
           "hint": {
-            "kind": "starters",
-            "options": [
+            "kind": "sentence",
+            "text": "She can count to twenty and she is good at sorting shapes. She enjoys our number songs.",
+            "starters": [
               "She can count…",
-              "She is good at…"
+              "She is good at…",
+              "She enjoys…"
             ]
           },
           "videoUrl": null,
           "demoReply": "She can count to twenty and she is good at sorting shapes.",
-          "minLevel": 2
+          "minLevel": 1
         },
         {
           "id": "pm-6",
@@ -521,7 +539,7 @@
           },
           "videoUrl": null,
           "demoReply": "We are practising turn-taking in class. A sand timer can help at home too.",
-          "minLevel": 2
+          "minLevel": 1
         },
         {
           "id": "pm-9",
@@ -576,7 +594,7 @@
           },
           "videoUrl": null,
           "demoReply": "We can meet again next month, and you can message me any time.",
-          "minLevel": 2
+          "minLevel": 1
         },
         {
           "id": "pm-11",
@@ -613,7 +631,8 @@
             "note": "Open well"
           }
         ],
-        "tip": "For a child, use “she is / he has”: “She is kind.” “He has many friends.”"
+        "tip": "For a child, use “she is / he has”: “She is kind.” “He has many friends.”",
+        "callTip": "Strengths first, then one thing to work on at home."
       }
     },
     {

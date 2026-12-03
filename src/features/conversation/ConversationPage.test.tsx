@@ -48,34 +48,37 @@ describe('Conversation', () => {
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');
 
-    expect(await screen.findByText('Response 1 of 6')).toBeInTheDocument();
+    expect(await screen.findByText('Response 1 of 5')).toBeInTheDocument();
     expect(screen.getByText('Ria’s mother at the gate, in Ria’s first week of school.', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText('Your turn')).toBeInTheDocument();
+    expect(screen.getByText('Tap and speak your reply')).toBeInTheDocument();
     // A few words to start from; the full answer waits until she asks for it.
     const hint = screen.getByRole('region', { name: 'Suggested reply' });
-    expect(within(hint).getByText('Don’t worry, she…')).toBeInTheDocument();
+    expect(within(hint).getByText('She will…')).toBeInTheDocument();
     expect(screen.queryByText(/We will start with her favourite songs/)).not.toBeInTheDocument();
     await user.click(within(hint).getByRole('button', { name: 'Show a full answer' }));
     expect(screen.getByText(/We will start with her favourite songs/)).toBeInTheDocument();
     expect(screen.getByText('Try it in your own words first')).toBeInTheDocument();
-    expect(screen.getByText('Speaking only. We never judge your accent.')).toBeInTheDocument();
+    expect(screen.queryByText('Speaking only. We never judge your accent.')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Start speaking your reply' }));
-    expect(await screen.findByText('Speak at your own pace · Tap the blue button when you finish.')).toBeInTheDocument();
+    expect(await screen.findByText('Speak at your own pace')).toBeInTheDocument();
+    expect(screen.getByText('Recording · we’re listening')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Stop and send your reply' }));
 
     expect(await screen.findByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Grammar fix' });
-    expect(card).toHaveTextContent('You answered her question clearly');
+    expect(card).toHaveTextContent('You answered her worry clearly');
     expect(card).toHaveTextContent('Tense'); // what kind of slip it was
-    expect(card).toHaveTextContent(/Try\s+She will settle in quickly\./);
-    expect(screen.getByRole('button', { name: 'Not what I said? Say it again' })).toBeInTheDocument();
+    // Her whole reply, put right; then a more natural way to say it, if she likes.
+    expect(card).toHaveTextContent(/Try\s*Good morning\. Don’t worry, she will settle quickly\./);
+    expect(card).toHaveTextContent(/Sounds more natural · optional\s*“\.\.\.she will settle in quickly\.”/);
+    expect(screen.queryByRole('button', { name: 'Not what I said? Say it again' })).not.toBeInTheDocument();
     // The slip is marked in her own words, and the new words in the fix stand out.
     expect(within(card).getByText('will', { selector: 'ins' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Conversation so far' }).querySelector('mark')).toHaveTextContent('(mistake: settle)');
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Response 2 of 6')).toBeInTheDocument();
+    expect(await screen.findByText('Response 2 of 5')).toBeInTheDocument();
   });
 
   it('"Say It Again" lets the teacher retry the same line', async () => {
@@ -86,7 +89,7 @@ describe('Conversation', () => {
     await speak(user, 'Don’t worry, she will settle in quickly.');
     expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
     expect(screen.getByText('No grammar fixes needed.')).toBeInTheDocument();
-    expect((await screen.findByText('Response 1 of 6'))).toBeInTheDocument();
+    expect((await screen.findByText('Response 1 of 5'))).toBeInTheDocument();
   });
 
   it('asks to try again when nothing was heard', async () => {
@@ -113,16 +116,16 @@ describe('Conversation', () => {
     renderRoute('/moments/morning-greeting');
     await speak(user, null);
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
-    await screen.findByText('Response 2 of 6');
+    await screen.findByText('Response 2 of 5');
     // Just this line by default…
     expect(screen.getByRole('list', { name: 'Conversation so far' })).not.toHaveTextContent('Ria is a little nervous today.');
     await user.click(screen.getByRole('button', { name: 'Show chat' }));
     const chat = screen.getByRole('list', { name: 'Conversation so far' });
     expect(chat).toHaveTextContent('Good morning, Priya ma’am! Ria is a little nervous today.');
-    expect(chat).toHaveTextContent(/Good morning\. Don’t worry, she \(mistake: settle\) quickly\./);
-    expect(chat).toHaveTextContent('please give her this cough syrup at eleven');
-    await user.click(within(chat).getByRole('button', { name: /1 fix · TENSE/ }));
-    expect(chat).toHaveTextContent(/Try\s+She will settle in quickly\./);
+    expect(chat).toHaveTextContent('Good morning. Don’t worry, she settle quickly.');
+    expect(chat).toHaveTextContent('She cried a lot last night about school.');
+    await user.click(within(chat).getByRole('button', { name: /1 fix · Tap to see/ }));
+    expect(chat).toHaveTextContent(/Try\s+Don’t worry, she will settle quickly\./);
     expect(screen.getByRole('button', { name: 'Hide chat' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -131,7 +134,7 @@ describe('Conversation', () => {
     renderRoute('/moments/morning-greeting');
     await speak(user, null);
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
-    await screen.findByText('Response 2 of 6');
+    await screen.findByText('Response 2 of 5');
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByRole('heading', { name: 'Leave this moment?', hidden: true })).toBeInTheDocument();
     expect(screen.getByText('Your place is saved. You can continue from Response 2 any time.')).toBeInTheDocument();
@@ -140,28 +143,28 @@ describe('Conversation', () => {
   it('after the last line goes to the full chat, then a "Well done" summary', async () => {
     const user = userEvent.setup();
     const { router } = renderRoute('/moments/morning-greeting');
-    for (let i = 1; i <= 6; i++) {
-      await screen.findByText(`Response ${i} of 6`);
+    for (let i = 1; i <= 5; i++) {
+      await screen.findByText(`Response ${i} of 5`);
       await speak(user, null);
       await user.click(await screen.findByRole('button', { name: 'Continue' }));
     }
     expect(await screen.findByText('Your conversation with Ria’s mother')).toBeInTheDocument();
-    expect(screen.getByText(/6 responses · \d correct · \d fix/)).toBeInTheDocument();
+    expect(screen.getByText(/5 responses · \d correct · \d fix/)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/moments/morning-greeting/chat');
 
     await user.click(screen.getByRole('link', { name: 'See summary' }));
     expect(await screen.findByRole('heading', { name: 'Well done, Priya!' })).toBeInTheDocument();
-    expect(screen.getByText('You finished “Morning Greeting at Drop-off”.')).toBeInTheDocument();
-    expect(screen.getByText(/of 6 responses correct · first attempt/)).toBeInTheDocument();
+    expect(screen.getByText('You finished Morning Greeting at Drop-off.')).toBeInTheDocument();
+    expect(screen.getByText(/of 5 responses correct · first attempt/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'What went well' })).toBeInTheDocument();
-    expect(screen.queryByText('Now open')).not.toBeInTheDocument(); // pick-up was already open
-    expect(screen.getByRole('heading', { name: /Sentences? to practise/ })).toBeInTheDocument();
+    expect(screen.getByText('Now open')).toBeInTheDocument(); // moments open in order: pick-up is next
+    expect(screen.getByRole('heading', { name: 'Sentences to practise' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Next moment' })).toHaveAttribute('href', '/moments/pickup-update/learn');
     await act(async () => {
       await router.navigate('/moments/morning-greeting/summary');
     });
     expect(await screen.findByRole('heading', { name: 'Your summary' })).toBeInTheDocument();
-    expect(screen.getByText('Your latest attempt · 1 of 1')).toBeInTheDocument();
+    expect(screen.getByText('correct')).toBeInTheDocument();
   });
 
   it('typing fallback: type a reply instead of speaking, with a grammar tip', async () => {
@@ -171,9 +174,8 @@ describe('Conversation', () => {
     await user.type(screen.getByRole('textbox', { name: 'Type your reply' }), 'Good morning. Don’t worry, she settle quickly.');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
-    expect(screen.getByText(/Use “will” for promises/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save to phrasebook: She will settle in quickly.' }));
-    expect(await screen.findByRole('button', { name: 'Saved in your phrasebook: She will settle in quickly.' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Use “will” for something that happens later/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeInTheDocument();
   });
 
   it('notices several slips at once and sorts them by category', async () => {
@@ -189,14 +191,14 @@ describe('Conversation', () => {
     const card = screen.getByRole('region', { name: 'Grammar fix' });
     // One group per kind of slip, each slip with its own one-change fix.
     const tense = within(card).getByRole('region', { name: 'Tense' });
-    expect(tense).toHaveTextContent(/Try\s+She will settle in quickly\./);
+    expect(tense).toHaveTextContent(/Try\s+Don’t worry, she will settle quickly\./);
     const agreement = within(card).getByRole('region', { name: 'He / she + verb' });
     expect(agreement).toHaveTextContent('× 2');
     expect(agreement).toHaveTextContent(/Try\s+She has many friends and he like the songs\./);
     expect(agreement).toHaveTextContent(/Try\s+She have many friends and he likes the songs\./);
     // Then her whole reply with every fix, which she can hear and save too.
-    expect(card).toHaveTextContent(/All together\s*She will settle in quickly\. She has many friends and he likes the songs\./);
-    expect(within(card).getByRole('button', { name: /Save to phrasebook: She will settle in quickly\. She has/ })).toBeInTheDocument();
+    expect(card).toHaveTextContent(/All together\s*Don’t worry, she will settle quickly\. She has many friends and he likes the songs\./);
+    expect(within(card).getByRole('button', { name: /Save to phrasebook: Don’t worry, she will settle quickly\. She has/ })).toBeInTheDocument();
     // Every slip is marked in her own words in the chat.
     const marks = screen.getByRole('list', { name: 'Conversation so far' }).querySelectorAll('mark');
     expect([...marks].map((m) => m.textContent)).toEqual(['(mistake: settle)', '(mistake: have)', '(mistake: like)']);
@@ -219,15 +221,14 @@ describe('Conversation', () => {
     await user.clear(box);
     await user.type(box, 'Don’t worry, she will settle in quickly.');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText(/You fixed it: “will”, “in”/)).toBeInTheDocument();
+    expect(await screen.findByText(/You fixed it: “will”/)).toBeInTheDocument();
     const marks = [...screen.getByRole('list', { name: 'Conversation so far' }).querySelectorAll('mark')].map((m) => m.textContent);
     expect(marks).toContain('(improved: will)');
-    expect(marks).toContain('(improved: in)');
 
     // Finish the role-play: the summary shows the line under "You improved".
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    for (let i = 2; i <= 6; i++) {
-      await screen.findByText(`Response ${i} of 6`);
+    for (let i = 2; i <= 5; i++) {
+      await screen.findByText(`Response ${i} of 5`);
       await user.type(await screen.findByRole('textbox', { name: 'Type your reply' }), 'Thank you ma’am, I will check today itself.{Enter}');
       await user.click(await screen.findByRole('button', { name: 'Continue' }));
     }
@@ -236,7 +237,7 @@ describe('Conversation', () => {
     });
     const improved = await screen.findByRole('region', { name: 'You improved' });
     expect(improved).toHaveTextContent(/On another try\s*Don’t worry, she \(mistake: settle\) quickly\./);
-    expect(improved).toHaveTextContent(/This time\s*Don’t worry, she \(improved: will\) settle \(improved: in\) quickly\./);
+    expect(improved).toHaveTextContent(/This time\s*Don’t worry, she \(improved: will\) settle in quickly\./);
   });
 
   it('typing works from the keyboard: the box takes the cursor, Enter sends, focus lands on the feedback', async () => {

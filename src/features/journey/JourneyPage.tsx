@@ -1,24 +1,22 @@
 import { Link, Navigate } from 'react-router';
 import { t } from '@/i18n';
+import { cn } from '@/lib/cn';
 import { useHome, useProgress } from '@/hooks/queries';
 import { exitTutor } from '@/hooks/useBack';
 import type { Home, MomentProgress } from '@/types/tutor';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
-import { TabBar } from '@/components/layout/TabBar';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
-import { HeroCard } from '@/components/ui/Card';
-import { ChevronRightIcon, FlameIcon, LockIcon, UsersIcon } from '@/components/ui/Icons';
-import { Snowflake } from '@/components/ui/Snowflake';
-import { Pill } from '@/components/ui/Pill';
+import { ChevronRightIcon, LockIcon } from '@/components/ui/Icons';
 import { SegmentedProgress, type SegmentState } from '@/components/ui/Progress';
 import { MomentGlyph } from './MomentGlyph';
 import { MomentList } from './MomentList';
 import { buildMomentRows, leftOff, programmeMoments, resumeLabel } from './path';
+import { HowItWorks } from './HowItWorks';
 import { Face } from '@/features/conversation/Portrait';
 
-/** Home tab: her moments so far, where she left off, anything ELSA suggests, and the moments list. */
+/** Home: her moments so far, where she left off (or how ELSA works on day 0), and the moments list. */
 export default function JourneyPage() {
   const home = useHome();
   const progress = useProgress();
@@ -29,7 +27,7 @@ export default function JourneyPage() {
   return (
     <Screen>
       <AppHeader title={t.journey.title} onBack={exitTutor} />
-      <main className="flex flex-1 flex-col pb-6">
+      <main className="flex flex-1 flex-col pb-[22px]">
         {home.isPending || progress.isPending ? (
           <LoadingBlock />
         ) : error || !home.data || !progress.data ? (
@@ -38,138 +36,62 @@ export default function JourneyPage() {
           <HomeContent home={home.data} moments={progress.data.moments} />
         )}
       </main>
-      <TabBar active="home" />
     </Screen>
   );
 }
 
 function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] }) {
-  const p = home.programme;
   const list = programmeMoments(moments);
   const rows = buildMomentRows(moments);
   const done = rows.filter((r) => r.state === 'done').length;
   const countLabel = t.moments.doneCount(done, list.length);
   const resume = leftOff(moments);
-  // "Where you left off" already continues the run she left; a "Today" card for it would repeat it.
-  const current = rows.find((r) => r.state === 'current')?.moment.id;
-  const suggestion =
-    home.recommended && home.recommended.momentId !== resume?.id && home.recommended.momentId !== current && home.recommended.reason !== 'continue' ? home.recommended : null;
   const segments: SegmentState[] = rows.map((r) => (r.state === 'done' ? 'done' : 'idle'));
+  // Day 0 (nothing done, nothing started): show how a practice works instead of a resume card.
+  const firstDay = done === 0 && !resume;
+
+  // v5 draws the hero a little differently once she has progress (See progress link, lighter type).
+  const c = !firstDay;
 
   return (
     <>
-      <HeroCard aria-labelledby="home-greeting" className="mx-5 mt-4 px-5 pt-4 pb-4">
+      <section
+        aria-labelledby="home-greeting"
+        className={cn('ml-4 rounded-[20px] bg-aqua px-[18px]', c ? 'mt-4 mr-4 pt-[15.5px] pb-[14.5px]' : 'mt-[17px] mr-[17.7px] pt-[14.8px] pb-[13.5px]')}
+      >
         <div className="flex items-start justify-between gap-3">
-          <h2 id="home-greeting" className="text-[24px] leading-8 font-bold">
+          <h2 id="home-greeting" className="text-[24px] leading-[30px] font-extrabold">
             {t.journey.greeting(home.learner.firstName)}
           </h2>
-          <Link viewTransition to="/progress" className="mt-1 inline-flex shrink-0 items-center gap-0.5 rounded-full text-[15px] font-bold text-action hover:underline">
-            {t.journey.seeProgress}
-            <ChevronRightIcon size={16} />
-          </Link>
-        </div>
-        <p className="mt-0.5 text-[15px] leading-[21px] text-ink-2">{t.journey.intro}</p>
-        <SegmentedProgress className="mt-4" segments={segments} label={countLabel} />
-        <div className="mt-2.5 flex items-center justify-between gap-2">
-          <p className="text-[16px] leading-6 font-bold text-ink">{countLabel}</p>
-          <span className="flex shrink-0 items-center gap-1.5">
-            {home.streak.days > 0 && (
-              <Pill tone="gold" className="text-[13px]">
-                <FlameIcon size={14} />
-                <span className="sr-only">{t.home.streakA11y(home.streak.days)}</span>
-                <span aria-hidden="true">{home.streak.days}</span>
-              </Pill>
-            )}
-            <Link viewTransition to="/me" className="rounded-full" aria-label={t.snowflakes.weekLabel(home.snowflakes.week)}>
-              <Pill tone="sky" className="gap-1 py-px pl-1.5 text-[13px]">
-                <Snowflake size={16} />
-                <span aria-hidden="true">{home.snowflakes.week}</span>
-              </Pill>
+          {done > 0 && (
+            <Link viewTransition to="/progress" className="mt-[3px] mr-[4px] inline-flex shrink-0 items-center gap-[8px] rounded-full text-[14.3px] leading-6 font-bold text-action hover:underline">
+              {t.journey.seeProgress}
+              <ChevronRightIcon size={15} strokeWidth={2.6} />
             </Link>
-          </span>
+          )}
         </div>
-        <p className="mt-2 flex items-center gap-1.5 text-[14px] font-semibold text-ink">
-          <LockIcon size={15} />
+        <p className={cn('-mr-[34px] leading-5 text-ink-2', c ? 'mt-[4px] text-[13.5px]' : 'mt-[2.5px] text-[14.3px]')}>{t.journey.intro}</p>
+        <SegmentedProgress className={cn(c ? 'mt-[14.4px]' : 'mt-[13.6px]', 'gap-[4px] [&>span]:h-[8.5px]')} segments={segments} label={countLabel} />
+        <p className={cn('mt-[8px] leading-[22px] text-ink', c ? 'text-[14.9px] font-bold' : 'text-[15.4px] font-extrabold')}>{countLabel}</p>
+        <p className={cn('flex items-center gap-[7px] leading-[22px] font-bold text-privacy', c ? 'mt-[4.4px] text-[14px]' : 'mt-[2.9px] text-[14.8px]')}>
+          <LockIcon size={15} strokeWidth={2.2} />
           {t.journey.privacy}
         </p>
-      </HeroCard>
+      </section>
 
       {resume && <LeftOffCard moment={resume} />}
-
-      <div className="mx-5 mt-3 space-y-3">
-        {!home.baselineDone && (
-          <TodayCard label={t.welcome.baselineTitle} title={t.home.baselineCard} to="/moments/hello-elsa" action={t.welcome.startChat} />
-        )}
-        {p.complete ? (
-          <TodayCard label={t.home.today} title={t.home.programmeDone} to="/certificate" action={t.home.seeCertificate} />
-        ) : (
-          suggestion && (
-            <TodayCard
-              label={`${t.home.today} · ${t.home.reasons[suggestion.reason]}`}
-              title={suggestion.title}
-              to={suggestion.reason === 'continue' ? `/moments/${suggestion.momentId}` : `/moments/${suggestion.momentId}/learn`}
-              action={suggestion.reason === 'continue' ? t.home.continueToday : t.home.startToday}
-            />
-          )
-        )}
-      </div>
-
-      {home.storySuggested && (
-        <Link
-          viewTransition
-          to="/story"
-          className="mx-5 mt-3 flex items-center gap-3 rounded-card bg-aqua px-4 py-3 hover:brightness-[0.98]"
-        >
-          <MomentGlyph icon="chat" size={40} />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[12.5px] font-bold tracking-wide text-action uppercase">{t.home.storySuggested}</span>
-            <span className="block text-[15.5px] font-bold">{t.home.story}</span>
-          </span>
-          <ChevronRightIcon size={18} className="text-ink-2" />
-        </Link>
+      {firstDay && <HowItWorks />}
+      {home.programme.complete && (
+        <section className="mx-4 mt-4 flex items-center gap-3 rounded-[16px] border-[1.5px] border-action bg-surface px-4 py-3.5">
+          <p className="min-w-0 flex-1 text-[16px] leading-6 font-extrabold">{t.home.programmeDone}</p>
+          <ButtonLink to="/certificate" size="md" className="shrink-0 px-4">
+            {t.home.seeCertificate}
+          </ButtonLink>
+        </section>
       )}
 
-      {home.group ? (
-        <Link
-          viewTransition
-          to="/group"
-          className="mx-5 mt-3 flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 shadow-card hover:bg-sky/20"
-        >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sky text-action" aria-hidden="true">
-            <UsersIcon size={22} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 block text-[15.5px] leading-[21px] font-bold break-words">{t.group.homeTitle(home.group.name)}</span>
-            <span className="block text-[13px] font-semibold text-ink-2">{t.group.homeSub(home.group.weekTotal, home.group.weekGoal)}</span>
-            <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
-              <span
-                className="block h-full rounded-full bg-action"
-                style={{ width: `${home.group.weekGoal ? Math.min(100, (home.group.weekTotal / home.group.weekGoal) * 100) : 0}%` }}
-              />
-            </span>
-          </span>
-          <ChevronRightIcon size={18} className="text-ink-2" />
-        </Link>
-      ) : (
-        home.groupInvite && (
-          <section className="mx-5 mt-3 flex items-center gap-3 rounded-card bg-aqua px-4 py-3.5">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface text-action" aria-hidden="true">
-              <UsersIcon size={22} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[15.5px] leading-6 font-bold">{t.group.inviteCardTitle}</p>
-              <p className="text-[13px] leading-[18px] text-ink-2">{t.group.inviteCardText}</p>
-            </div>
-            <ButtonLink to="/group" size="sm" className="h-9 shrink-0 px-3 text-[14px]">
-              {t.group.inviteCardCta}
-            </ButtonLink>
-          </section>
-        )
-      )}
-
-      <h2 className="mx-5 mt-6 text-[20px] font-bold">{t.moments.heading}</h2>
-      <MomentList moments={moments} />
-
+      <h2 className={cn('mx-4 leading-7 font-extrabold', c ? 'mt-[14.8px] text-[18.9px] font-bold' : 'mt-[23.7px] text-[19.7px]')}>{t.moments.heading}</h2>
+      <MomentList moments={moments} compact={c} />
     </>
   );
 }
@@ -178,35 +100,19 @@ function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] 
 function LeftOffCard({ moment }: { moment: MomentProgress }) {
   const who = moment.characterName ?? '';
   return (
-    <section aria-labelledby="left-off" className="mx-5 mt-3 flex items-center gap-3 rounded-card border-2 border-action bg-surface px-3.5 py-3">
+    <section aria-labelledby="left-off" className="mt-[12.5px] mr-[14.6px] ml-[15.4px] flex items-center gap-[13px] rounded-[16px] border-[1.5px] border-action bg-surface py-[11.5px] pr-[17px] pl-[14px]">
       {who ? (
-        <Face character={{ name: who, role: 'Parent', initials: who.slice(0, 2).toUpperCase(), posterUrl: null }} className="size-14 shrink-0 overflow-hidden rounded-xl" />
+        <Face character={{ name: who, role: 'Parent', initials: who.slice(0, 2).toUpperCase(), posterUrl: null }} className="size-[44px] shrink-0 overflow-hidden rounded-[8px]" />
       ) : (
-        <MomentGlyph icon={moment.icon} size={52} />
+        <MomentGlyph icon={moment.icon} size={44} />
       )}
       <div className="min-w-0 flex-1">
-        <p id="left-off" className="text-[12.5px] font-bold tracking-wide text-action uppercase">{t.moments.leftOff}</p>
-        <p className="text-[17px] leading-6 font-bold break-words">{moment.title}</p>
-        <p className="text-[14px] leading-5 text-ink-2">{resumeLabel(moment)}</p>
+        <p id="left-off" className="text-[11.9px] leading-4 font-bold text-action uppercase">{t.moments.leftOff}</p>
+        <p className="mt-[3px] text-[17px] leading-6 font-bold break-words">{moment.title}</p>
+        <p className="text-[13.1px] leading-5 text-ink-2">{resumeLabel(moment)}</p>
       </div>
-      <ButtonLink to={`/moments/${moment.id}`} size="md" className="shrink-0 px-5" aria-label={t.moments.continueA11y(moment.title)}>
+      <ButtonLink to={`/moments/${moment.id}`} size="md" className="h-[40px] shrink-0 px-[11.6px] text-[14.8px] font-bold" aria-label={t.moments.continueA11y(moment.title)}>
         {t.moments.continue}
-      </ButtonLink>
-    </section>
-  );
-}
-
-function TodayCard({ label, title, to, action }: { label: string; title: string; to: string; action: string }) {
-  // The link names its destination too ("Start Morning Greeting…"), not just "Start".
-  return (
-    <section className="flex items-center gap-3 rounded-card border-2 border-action bg-surface px-4 py-3.5">
-      <div className="min-w-0 flex-1">
-        <p className="text-[12.5px] font-bold tracking-wide text-action uppercase">{label}</p>
-        <p className="mt-0.5 text-[16.5px] leading-6 font-bold">{title}</p>
-      </div>
-      <ButtonLink to={to} size="md" className="shrink-0 px-4" aria-label={`${action} ${title}`}>
-        {action}
-        <span className="sr-only">{` ${title}`}</span>
       </ButtonLink>
     </section>
   );

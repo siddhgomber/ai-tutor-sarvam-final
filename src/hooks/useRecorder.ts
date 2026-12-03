@@ -47,6 +47,8 @@ export function recordingSupported(): boolean {
 export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDurationMs?: number; onMaxDuration?: () => void } = {}) {
   const [status, setStatus] = useState<RecorderStatus>(() => (recordingSupported() ? 'idle' : 'unsupported'));
   const [levels, setLevels] = useState<number[]>(IDLE_LEVELS);
+  /** Live words while she speaks (browser speech-to-text, where available): final + interim. */
+  const [caption, setCaption] = useState('');
 
   const stream = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -107,17 +109,21 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
   const startRecognition = useCallback(() => {
     const Ctor = recognitionCtor();
     transcript.current = [];
+    setCaption('');
     if (!Ctor) return;
     try {
       const rec = new Ctor();
       rec.lang = 'en-IN';
       rec.continuous = true;
-      rec.interimResults = false;
+      rec.interimResults = true;
       rec.onresult = (e) => {
+        let interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const result = e.results[i];
           if (result?.isFinal) transcript.current.push(result[0].transcript.trim());
+          else if (result) interim += result[0].transcript;
         }
+        setCaption([...transcript.current, interim.trim()].filter(Boolean).join(' '));
       };
       recognitionEnded.current = new Promise((resolve) => {
         rec.onend = () => resolve();
@@ -203,5 +209,5 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
     [release],
   );
 
-  return { status, levels, start, stop, cancel };
+  return { status, levels, caption, start, stop, cancel };
 }

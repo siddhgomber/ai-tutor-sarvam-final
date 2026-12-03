@@ -17,16 +17,22 @@ interface PortraitProps {
   tight?: boolean;
   /** False: the scene only (the 3D parent is drawn on top of it). */
   person?: boolean;
+  /** The call screen's wide tile (v5): the parent drawn larger, head and shoulders. */
+  stage?: boolean;
+  /** The tall tablet/web tile: head and shoulders filling the frame. */
+  tall?: boolean;
 }
 
-export const Portrait = memo(function Portrait({ character, scene, mood, speaking, tight = false, person = true }: PortraitProps) {
+export const Portrait = memo(function Portrait({ character, scene, mood, speaking, tight = false, person = true, stage = false, tall = false }: PortraitProps) {
   const look = lookFor(character);
   return (
-    <svg viewBox={tight ? '0 24 360 170' : '0 0 360 250'} preserveAspectRatio="xMidYMid slice" className="dim-in-dark size-full" aria-hidden="true" focusable="false">
+    <svg viewBox={tall ? '100 28 160 157' : stage ? '0 26 360 172.6' : tight ? '0 24 360 170' : '0 0 360 250'} preserveAspectRatio="xMidYMid slice" className="dim-in-dark size-full" aria-hidden="true" focusable="false">
       <Scene kind={scene} />
       {person && (
-        <g className={speaking ? 'pt-sway' : 'pt-breathe'}>
-          <Person look={look} mood={mood} speaking={speaking} />
+        <g transform={stage ? 'translate(180 160.3) scale(1.15) translate(-180 -160.3)' : undefined}>
+          <g className={speaking ? 'pt-sway' : 'pt-breathe'}>
+            <Person look={look} mood={mood} speaking={speaking} />
+          </g>
         </g>
       )}
     </svg>

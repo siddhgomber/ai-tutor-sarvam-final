@@ -72,7 +72,7 @@ describe('lines fixed (mock)', () => {
     const turnId = run.turnIds[0]!;
     await a.submitReply('morning-greeting', { turnId, audio: null, transcript: 'Don’t worry, she settle quickly.' });
     const again = await a.submitReply('morning-greeting', { turnId, audio: null, transcript: 'Don’t worry, she will settle in quickly.' });
-    expect(again.improved).toEqual(['will', 'in']);
+    expect(again.improved).toEqual(['will']);
     run = await a.advance('morning-greeting');
     expect((await a.getProgress()).trends.linesFixed).toBe(1);
   });

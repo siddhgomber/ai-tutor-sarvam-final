@@ -250,7 +250,7 @@ def test_socket_streams_captions_and_returns_feedback(audio_client: TestClient) 
     assert captions[-1] == "Good morning. Don’t worry, she settle quickly."
     reply = msg["reply"]
     assert reply["turnId"] == "mg-1" and reply["attempt"] == 1
-    assert reply["feedback"]["fix"] == {"wrong": "settle", "better": "She will settle in quickly."}
+    assert reply["feedback"]["fix"] == {"wrong": "settle", "better": "Don’t worry, she will settle quickly."}
     run = audio_client.get("/api/tutor/moments/morning-greeting/run").json()
     assert run["replies"][0]["transcript"] == "Good morning. Don’t worry, she settle quickly."
 
@@ -282,6 +282,7 @@ def test_socket_uses_gemini_live_result(settings: Settings) -> None:
             "category": None,
             "moreFixes": [],
             "corrected": None,
+            "natural": None,
         }
         assert (
             listener.specs[0].tool_name == "give_feedback"

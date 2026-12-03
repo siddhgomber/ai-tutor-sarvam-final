@@ -10,12 +10,13 @@ describe('evaluateReply (mock grammar check)', () => {
     const fb = evaluateReply(turn, 'Good morning. Don’t worry, she settle quickly.', 'her');
     expect(fb).toEqual({
       heard: true,
-      positives: ['You answered her question clearly'],
-      fix: { wrong: 'settle', better: 'She will settle in quickly.' },
-      tip: 'Use “will” for promises about later: “I will call you.”',
+      positives: ['You answered her worry clearly'],
+      fix: { wrong: 'settle', better: 'Don’t worry, she will settle quickly.' },
+      tip: 'Use “will” for something that happens later: “I will call you.”',
       category: 'tense',
       moreFixes: [],
       corrected: null,
+      natural: '…she will settle in quickly.',
     });
   });
 
@@ -26,7 +27,8 @@ describe('evaluateReply (mock grammar check)', () => {
       { wrong: 'have', better: 'She has many friends and he like the songs.', tip: 'With he, she or it, add -s: “She likes”, “He has”.', category: 'agreement' },
       { wrong: 'like', better: 'She have many friends and he likes the songs.', tip: 'With he, she or it, add -s: “She likes”, “He has”.', category: 'agreement' },
     ]);
-    expect(fb.corrected).toBe('She will settle in quickly. She has many friends and he likes the songs.');
+    expect(fb.corrected).toBe('Don’t worry, she will settle quickly. She has many friends and he likes the songs.');
+    expect(fb.natural).toBeNull(); // only offered when there is one slip
   });
 
   it('catches subject–verb agreement generically', () => {
@@ -44,6 +46,12 @@ describe('evaluateReply (mock grammar check)', () => {
     const fb = evaluateReply(turn, 'Good morning! Don’t worry, she will settle in quickly.', 'her');
     expect(fb.fix).toBeNull();
     expect(fb.positives).toContain('No grammar mistakes. Well said!');
+  });
+
+  it('uses the line’s own praise when it has one', () => {
+    const second = morning!.turns.find((x) => x.id === 'mg-2')!;
+    const fb = evaluateReply(second, 'That is normal in the first week. It gets better every day.', 'her');
+    expect(fb.positives).toEqual(['You answered her worry and said what happens next']);
   });
 
   it('treats near-silence as not heard', () => {

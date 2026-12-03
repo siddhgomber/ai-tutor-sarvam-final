@@ -17,7 +17,7 @@ async function playThrough(a: ReturnType<typeof api>, id: string, transcript: (i
   return run;
 }
 
-const MG_LEVEL_1 = ['mg-1', 'mg-med', 'mg-2', 'mg-3', 'mg-4', 'mg-5'];
+const MG_LEVEL_1 = ['mg-1', 'mg-2', 'mg-3', 'mg-4', 'mg-5'];
 
 describe('content/moments.json', () => {
   it('matches the public Moment schema', async () => {
@@ -27,6 +27,13 @@ describe('content/moments.json', () => {
 });
 
 describe('mock tutor API', () => {
+  it('starts in quiet mode (typing first) until she turns it off', async () => {
+    const a = api();
+    expect((await a.getPreferences()).quietMode).toBe(true);
+    await a.savePreferences({ quietMode: false });
+    expect((await a.getPreferences()).quietMode).toBe(false);
+  });
+
   it('asks for consent first', async () => {
     const a = api({ onboarded: false });
     expect((await a.getHome()).consented).toBe(false);
@@ -36,11 +43,11 @@ describe('mock tutor API', () => {
     expect(home).toMatchObject({ consented: true, baselineDone: false, recommended: { momentId: 'upset-parent', reason: 'hardest' } });
   });
 
-  it('opens week 1 and the anytime moments; later weeks stay locked', async () => {
+  it('opens the first moment and the anytime moments; the rest open in order', async () => {
     const status = Object.fromEntries((await api().getProgress()).moments.map((m) => [m.id, m.status]));
     expect(status).toMatchObject({
       'morning-greeting': 'available',
-      'pickup-update': 'available',
+      'pickup-update': 'locked',
       'parent-meeting': 'locked',
       'upset-parent': 'locked',
       'phone-call': 'available',
@@ -75,10 +82,10 @@ describe('mock tutor API', () => {
     const a = api();
     await playThrough(a, 'morning-greeting');
     const progress = await a.getProgress();
-    expect(progress.moments[0]).toMatchObject({ status: 'done', timesPractised: 1, firstTry: [false, false, true, false, true, true] });
+    expect(progress.moments[0]).toMatchObject({ status: 'done', timesPractised: 1, firstTry: [false, true, false, true, true] });
     const summary = await a.getSummary('morning-greeting');
-    expect(summary).toMatchObject({ firstCompletion: true, unlocked: null, nextMomentId: 'pickup-update', previousPractiseCount: null });
-    expect(summary.practise).toHaveLength(3);
+    expect(summary).toMatchObject({ firstCompletion: true, unlocked: { id: 'pickup-update', title: 'Pick-up Update' }, nextMomentId: 'pickup-update', previousPractiseCount: null });
+    expect(summary.practise).toHaveLength(2);
     expect(summary.practise[0]?.tip).toBeTruthy();
     await playThrough(a, 'pickup-update');
     expect((await a.getSummary('pickup-update')).unlocked).toEqual({ id: 'parent-meeting', title: 'Parent Meeting' });
@@ -153,7 +160,7 @@ describe('mock tutor API', () => {
     const a = api();
     a.seedDemoProgress();
     const [mg, pu, pm, up] = (await a.getProgress()).moments;
-    expect(mg).toMatchObject({ status: 'done', timesPractised: 3 });
+    expect(mg).toMatchObject({ status: 'done', timesPractised: 2 });
     expect(pu!.status).toBe('done');
     expect(pm).toMatchObject({ status: 'in_progress', responsesDone: 4 });
     expect(up!.status).toBe('locked');

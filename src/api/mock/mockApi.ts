@@ -68,7 +68,7 @@ type MockState = z.infer<typeof MockStateSchema>;
 const emptyState = (): MockState => ({
   runs: {},
   consented: false,
-  quietMode: false,
+  quietMode: true,
   nudgeTime: null,
   hardestMomentId: null,
   practiceDays: [],
@@ -204,8 +204,8 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
   const isUnlocked = (state: MockState, m: MockMoment, without?: MomentId) => {
     if (m.kind !== 'programme' || m.id === state.hardestMomentId) return true;
     const view = without ? { ...state, runs: { ...state.runs, [without]: [] } } : state;
-    if ((m.week ?? 1) <= stateOf(view).week) return true;
-    return programme.filter((x) => (x.week ?? 1) < (m.week ?? 1)).every((x) => isDone(view, x.id));
+    // Programme moments open in order: each once the one before it is finished.
+    return programme.filter((x) => x.order < m.order).every((x) => isDone(view, x.id));
   };
   const requireConsent = (state: MockState) => {
     if (!state.consented) throw new ApiError('Please read and accept how ELSA works first', 428, 'consent_required');
@@ -725,7 +725,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       const [mg, pu, pm] = programme as [MockMoment, MockMoment, MockMoment];
       const [pmRun] = runsFor(pm, 1, ['pm-4'], []);
       if (!pmRun) return;
-      state.runs[mg.id] = runsFor(mg, 3, ['mg-1', 'mg-3'], ['mg-1']);
+      state.runs[mg.id] = runsFor(mg, 2, ['mg-1', 'mg-3'], ['mg-1']);
       state.runs[pu.id] = runsFor(pu, 1, ['pu-1', 'pu-2', 'pu-5'], []);
       state.runs[pm.id] = [{ ...pmRun, completed: false, turnIndex: 4, replies: pmRun.replies.slice(0, 4) }];
       const day = today();

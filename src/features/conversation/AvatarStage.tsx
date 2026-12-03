@@ -40,6 +40,8 @@ interface AvatarStageProps {
   pip?: ReactNode;
   /** Shows a "Hear again" button on the tile while the parent isn't speaking. */
   onHearAgain?: () => void;
+  /** The tall tile beside the conversation on tablet and web. */
+  tall?: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export const AvatarStage = memo(function AvatarStage({
   thinking = false,
   pip,
   onHearAgain,
+  tall = false,
 }: AvatarStageProps) {
   const look = lookFor(character);
   // Parents get the talking 3D head; ELSA, the coach, keeps her own illustrated look.
@@ -68,8 +71,8 @@ export const AvatarStage = memo(function AvatarStage({
   return (
     <figure
       className={cn(
-        'relative mx-4 overflow-hidden rounded-video bg-[#26313d] shadow-soft transition-[height,margin] duration-300 ease-out',
-        compact === 'feedback' ? 'mt-3 h-[150px]' : compact === 'chat' ? 'mt-3 h-[190px]' : 'mt-3 h-[220px]',
+        'relative overflow-hidden rounded-[3px] bg-[#26313d] transition-[height] duration-300 ease-out',
+        tall ? 'h-[471px]' : compact === 'feedback' ? 'h-[150px]' : compact === 'chat' ? 'h-[160px]' : 'h-[172.3px]',
       )}
     >
       {videoUrl ? (
@@ -87,7 +90,7 @@ export const AvatarStage = memo(function AvatarStage({
         </video>
       ) : (
         <>
-          <Portrait character={character} scene={scene} mood={mood} speaking={speaking} tight={compact !== false} person={three !== 'on'} />
+          <Portrait character={character} scene={scene} mood={mood} speaking={speaking} tight={compact !== false} stage={compact === false && !tall} tall={tall} person={three !== 'on'} />
           {three !== 'off' && (
             <div className={cn('absolute inset-0 transition-opacity duration-500', three === 'on' ? 'opacity-100' : 'opacity-0')}>
               <Fallback onError={() => setThree('off')}>
@@ -99,13 +102,10 @@ export const AvatarStage = memo(function AvatarStage({
           )}
         </>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/50 to-transparent" aria-hidden="true" />
-      <figcaption className="absolute bottom-3.5 left-3 text-[16px] font-bold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.5)]">
-        {character.name}
-      </figcaption>
+      <figcaption className="sr-only">{character.name}</figcaption>
       {speaking && (
-        <span className="absolute right-3 bottom-3 inline-flex animate-pop items-center gap-1.5 rounded-full bg-speaking py-1 pr-3.5 pl-3 text-[15px] font-bold text-white">
-          <SpeakingBarsIcon size={16} />
+        <span className="absolute top-[12.3px] left-[12.3px] inline-flex h-[28.5px] animate-pop items-center gap-[6px] rounded-full bg-speaking pr-[13px] pl-[11px] text-[14.6px] font-bold text-white">
+          <SpeakingBarsIcon size={17} strokeWidth={2.6} />
           {t.conversation.speaking}
         </span>
       )}
@@ -113,9 +113,9 @@ export const AvatarStage = memo(function AvatarStage({
         <button
           type="button"
           onClick={onHearAgain}
-          className="absolute right-3 bottom-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-black/45 pr-3.5 pl-3 text-[14px] font-bold text-white backdrop-blur-sm hover:bg-black/60 focus-visible:outline-white"
+          className="absolute top-[12.3px] left-[12.3px] inline-flex h-[28.5px] items-center gap-1.5 rounded-full bg-black/45 pr-3 pl-2.5 text-[13.5px] font-bold text-white backdrop-blur-sm hover:bg-black/60 focus-visible:outline-white"
         >
-          <SpeakerIcon size={16} />
+          <SpeakerIcon size={15} />
           {t.conversation.hearAgain}
         </button>
       )}

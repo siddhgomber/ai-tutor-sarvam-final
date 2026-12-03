@@ -45,13 +45,13 @@ function capitalise(s: string): string {
 }
 
 const TIPS = {
-  will: ['Use “will” for promises about later: “I will call you.”', 'tense'],
+  will: ['Use “will” for something that happens later.', 'tense'],
   agreement: ['With he, she or it, add -s: “She likes”, “He has”.', 'agreement'],
   other: ['Keep your sentence, change only the word that is wrong.', 'grammar'],
 } as const;
 
 /** A slip plus, when it's a word swap, exactly what to swap (for the "All together" line). */
-type Found = Slip & { swap?: [string, string] };
+type Found = Slip & { swap?: [string, string]; natural?: string; praise?: string };
 
 /** Every agreement slip ("she have", "he don’t"), each fixed on its own in its sentence. */
 function agreementSlips(transcript: string): Found[] {
@@ -94,7 +94,7 @@ export function evaluateReply(turn: MockTurn, transcript: string, possessive: 'h
     .filter((k) => k.pattern.test(clean))
     .map((k) => {
       const [tip, category] = /\bwill\b/i.test(k.better) && !/\bwill\b/i.test(clean) ? TIPS.will : TIPS.other;
-      return { wrong: k.wrong, better: k.better, tip, category };
+      return { wrong: k.wrong, better: k.better, tip: k.tip ?? tip, category: k.category ?? category, natural: k.natural, praise: k.praise };
     });
   for (const slip of agreementSlips(clean)) {
     if (!slips.some((s) => s.wrong.toLowerCase().split(/\s+/).includes(slip.wrong.toLowerCase()))) slips.push(slip);
@@ -104,13 +104,14 @@ export function evaluateReply(turn: MockTurn, transcript: string, possessive: 'h
   if (first) {
     return {
       heard: true,
-      positives: [`You answered ${possessive} question clearly`],
+      positives: [first.praise ?? `You answered ${possessive} question clearly`],
       fix: { wrong: first.wrong, better: first.better },
       tip: first.tip ?? null,
       category: first.category ?? 'grammar',
       moreFixes: rest.map((slip): Slip => ({ wrong: slip.wrong, better: slip.better, tip: slip.tip ?? null, category: slip.category ?? 'grammar' })),
       corrected: rest.length ? together(clean, [first, ...rest]) : null,
+      natural: rest.length ? null : (first.natural ?? null),
     };
   }
-  return { heard: true, positives: ['You sounded warm and kind', 'No grammar mistakes. Well said!'], fix: null, tip: null, category: null };
+  return { heard: true, positives: turn.praise ? [turn.praise] : ['You sounded warm and kind', 'No grammar mistakes. Well said!'], fix: null, tip: null, category: null };
 }

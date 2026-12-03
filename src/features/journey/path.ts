@@ -19,6 +19,9 @@ export interface MomentRowModel {
   last: boolean;
 }
 
+/** "Morning Greeting at Drop-off" → "Morning Greeting", for short mentions like "Finish … to open". */
+export const shortTitle = (title: string) => title.split(' at ')[0] ?? title;
+
 const finished = (m: MomentProgress) => (m.status === 'done' || m.firstTry !== null) && m.status !== 'in_progress';
 
 /** The programme moments, in order. */
@@ -43,7 +46,12 @@ export function buildMomentRows(moments: MomentProgress[]): MomentRowModel[] {
     const prev = list[i - 1];
     const last = i === list.length - 1;
     if (m.status === 'locked') {
-      const sub = prev && !finished(prev) ? t.moments.finishFirst(prev.title) : last ? t.moments.last(t.moments.opensInOrder.toLowerCase()) : t.moments.opensInOrder;
+      // Only the moment right after the one she can do now names what opens it; later ones wait in order.
+      const sub = last
+        ? t.moments.last(t.moments.tagline[m.id] ?? t.moments.opensInOrder.toLowerCase())
+        : prev && prev.status !== 'locked' && !finished(prev)
+          ? t.moments.finishFirst(shortTitle(prev.title))
+          : t.moments.opensInOrder;
       return { moment: m, state: 'locked', sub, to: null, progress: 0, last };
     }
     if (finished(m)) return { moment: m, state: 'done', sub: t.moments.done, to: momentHref(m), progress: 0, last };
@@ -51,7 +59,7 @@ export function buildMomentRows(moments: MomentProgress[]): MomentRowModel[] {
     return {
       moment: m,
       state: 'open',
-      sub: going ? resumeLabel(m) : t.moments.responses(m.responsesTotal),
+      sub: going ? t.moments.inProgress : t.moments.responses(m.responsesTotal),
       to: momentHref(m),
       progress: going ? m.responsesDone / Math.max(1, m.responsesTotal) : 0,
       last,

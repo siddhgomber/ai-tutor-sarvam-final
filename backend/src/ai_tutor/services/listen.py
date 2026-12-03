@@ -125,6 +125,7 @@ def evaluation_from_args(args: dict[str, Any]) -> Evaluation | None:
             category=_text(args, "category", 40) or None,
             more_fixes=_slips(args),
             corrected=_text(args, "corrected", 800) or None,
+            natural=(_text(args, "natural", 300) or None) if better else None,
             fillers=_count(args, "fillers"),
             answered=_flag(args, "answered"),
             polite=_flag(args, "polite"),
@@ -188,6 +189,7 @@ _COMMON = {
     "category": ("STRING", "tense, agreement, article, preposition, word-order, plural, pronoun, word-choice, grammar"),
     "more_fixes": ("SLIPS", "Every other mistake, most important first (up to 3); empty if none"),
     "corrected": ("STRING", "With two or more mistakes: her whole reply with every mistake fixed; else empty"),
+    "natural": ("STRING", "Optional: a more natural way to say the fixed sentence (short), or empty"),
     "fillers": ("INTEGER", "How many filler sounds/words (um, uh, er, hmm)"),
 }
 

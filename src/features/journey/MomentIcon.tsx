@@ -87,29 +87,29 @@ export const MomentIcon = memo(function MomentIcon({
   const ring = current && progress > 0;
   return (
     <span className={cn('relative inline-flex shrink-0', className)} style={{ width: size, height: size }} aria-hidden="true">
+      {current && <span className={cn('absolute rounded-full', ring ? '-inset-[6px] bg-halo' : '-inset-[7px] bg-halo')} />}
+      {ring && (
+        <svg className="absolute -inset-[6px]" viewBox="0 0 64 64" width={size + 12} height={size + 12} focusable="false">
+          {/* Four short marks on the ring: she is part-way through. */}
+          <circle cx="32" cy="32" r="30" fill="none" stroke="var(--color-action)" strokeWidth="4" strokeLinecap="round" pathLength="100" strokeDasharray="7 18" strokeDashoffset="3.5" transform="rotate(-90 32 32)" />
+        </svg>
+      )}
       <span
-        className={cn('dim-in-dark flex size-full items-center justify-center rounded-full', current && 'bg-action text-on-action', locked && 'bg-mist text-ink-2')}
+        className={cn('dim-in-dark relative flex size-full items-center justify-center rounded-full', current && 'bg-action text-on-action', locked && 'bg-panel text-quiet-2')}
         style={current || locked ? undefined : { background: tone.well, color: tone.ink }}
       >
-        <svg viewBox="0 0 24 24" width={Math.round(size * 0.46)} height={Math.round(size * 0.46)} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+        <svg viewBox="0 0 24 24" width={Math.round(size * 0.47)} height={Math.round(size * 0.47)} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" focusable="false">
           <Path icon={icon} />
         </svg>
       </span>
-      {current && !ring && <span className="absolute -inset-[5px] rounded-full border-[5px] border-action/15" />}
-      {ring && (
-        <svg className="absolute -inset-[6px] -rotate-90" viewBox="0 0 64 64" width={size + 12} height={size + 12} focusable="false">
-          <circle cx="32" cy="32" r="29" fill="none" stroke="var(--color-sky)" strokeWidth="4" />
-          <circle cx="32" cy="32" r="29" fill="none" stroke="var(--color-action)" strokeWidth="4" strokeLinecap="round" pathLength="100" strokeDasharray={`${Math.max(4, Math.round(progress * 100))} 100`} />
-        </svg>
-      )}
       {state === 'done' && (
-        <span className="absolute -right-0.5 -bottom-0.5 flex size-[22px] items-center justify-center rounded-full border-2 border-surface bg-ok text-surface">
+        <span className="absolute -right-[3px] -bottom-[3px] flex size-[24px] items-center justify-center rounded-full border-2 border-surface bg-ok-strong text-surface">
           <CheckIcon size={12} strokeWidth={3.2} />
         </span>
       )}
       {locked && (
-        <span className="absolute -right-1 -bottom-1 flex size-[22px] items-center justify-center rounded-full border border-line bg-surface text-ink-2">
-          <LockIcon size={11} />
+        <span className="absolute -right-[3px] -bottom-[4.6px] flex size-[22px] items-center justify-center rounded-full border border-edge bg-surface text-quiet">
+          <LockIcon size={10} strokeWidth={2.2} />
         </span>
       )}
     </span>

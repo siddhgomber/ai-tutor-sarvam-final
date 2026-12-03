@@ -1,17 +1,16 @@
 import { useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { t } from '@/i18n';
-import { useProgress, useStartRun, useSummary } from '@/hooks/queries';
+import { useMoment, useProgress, useStartRun, useSummary } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
 import { useLocationState } from '@/hooks/useLocationState';
-import type { Summary } from '@/types/tutor';
+import type { MomentProgress, Summary } from '@/types/tutor';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { HeroCard } from '@/components/ui/Card';
 import { Confetti } from '@/components/ui/Confetti';
-import { CheckIcon, TrendUpIcon } from '@/components/ui/Icons';
+import { CheckIcon } from '@/components/ui/Icons';
 import { SaveLineButton } from '@/components/ui/SaveLineButton';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { CategoryBadge, HighlightedText, ListenPill, SaidTry } from '@/features/conversation/ChatBubbles';
@@ -20,7 +19,6 @@ import { slipsOf } from '@/lib/slips';
 import type { JustFinishedState } from '@/features/conversation/useConversation';
 import { momentHref } from '@/features/journey/path';
 import { MomentIcon } from '@/features/journey/MomentIcon';
-import { SnowflakeReward } from './SnowflakeReward';
 
 /** The summary: right after finishing (Well done!), or her latest attempt when she comes back. */
 export default function SummaryPage() {
@@ -43,7 +41,6 @@ export default function SummaryPage() {
   const nextId = summary.data?.nextMomentId ?? null;
   const next = progress.data?.moments.find((m) => m.id === nextId);
   const moments = progress.data?.moments;
-  const self = moments?.find((m) => m.id === momentId);
   const unlocked = summary.data?.unlocked ?? null;
   const unlockedMoment = unlocked ? moments?.find((m) => m.id === unlocked.id) : undefined;
   const nextHref = next ? momentHref(next) : null;
@@ -56,46 +53,32 @@ export default function SummaryPage() {
       ) : summary.error ? (
         <ErrorBlock error={summary.error} onRetry={refetch} />
       ) : (
-        <main className="flex flex-1 flex-col px-5 pt-5 pb-[max(env(safe-area-inset-bottom),20px)]">
+        <main className="flex flex-1 flex-col px-[15.4px] pt-[18.5px] pb-[max(env(safe-area-inset-bottom),22px)]">
           {justFinished ? (
             <FinishedHero summary={summary.data} firstName={progress.data?.learner.firstName ?? ''} />
           ) : (
-            <RevisitHero summary={summary.data} who={self?.characterName ?? null} />
+            <RevisitHero summary={summary.data} />
           )}
-          {justFinished && summary.data.snowflakes && <SnowflakeReward snowflakes={summary.data.snowflakes} />}
           <WentWell items={summary.data.wentWell} />
           <Improved summary={summary.data} />
           <PractiseList summary={summary.data} />
-          {justFinished && unlocked && (
-            <Link viewTransition to={`/moments/${unlocked.id}/learn`} className="mt-4 flex animate-rise items-center gap-3 rounded-card bg-mist px-4 py-3.5 hover:brightness-[0.98]">
-              {unlockedMoment?.characterName ? (
-                <Face character={{ name: unlockedMoment.characterName, role: 'Parent', initials: 'P', posterUrl: null }} className="size-14 shrink-0 overflow-hidden rounded-xl" />
-              ) : (
-                unlockedMoment && <MomentIcon icon={unlockedMoment.icon} size={52} />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-bold tracking-wide text-ok uppercase">{t.summary.nowOpenLabel}</span>
-                <span className="block text-[18px] leading-6 font-bold break-words">{unlocked.title}</span>
-                {unlockedMoment?.characterName && <span className="block text-[14.5px] text-ink-2">{unlockedMoment.characterName}</span>}
-              </span>
-            </Link>
-          )}
+          {justFinished && unlocked && <NowOpen id={unlocked.id} title={unlocked.title} icon={unlockedMoment?.icon} who={unlockedMoment?.characterName ?? null} />}
 
-          <div className="mt-6 flex gap-3">
-            <Button variant="outline" className="flex-1" onClick={redo} disabled={restart.isPending} aria-busy={restart.isPending}>
+          <div className="mt-[22px] flex gap-[13px]">
+            <Button variant="outline" className="h-[53.8px] flex-1 text-[16.4px]" onClick={redo} disabled={restart.isPending} aria-busy={restart.isPending}>
               {t.summary.redo}
             </Button>
             {nextHref ? (
-              <ButtonLink to={nextHref} className="flex-1">
+              <ButtonLink to={nextHref} className="h-[53.8px] flex-1 text-[16.4px]">
                 {t.summary.next}
               </ButtonLink>
             ) : (
-              <Button className="flex-1" onClick={goHome}>
+              <Button className="h-[53.8px] flex-1 text-[16.4px]" onClick={goHome}>
                 {t.summary.backToJourney}
               </Button>
             )}
           </div>
-          <ButtonLink to={`/moments/${momentId}/chat`} variant="ghost" size="md" className="mx-auto mt-2">
+          <ButtonLink to={`/moments/${momentId}/chat`} variant="ghost" size="md" className="mx-auto mt-[6px] h-9 text-[16px]">
             {t.summary.seeChat}
           </ButtonLink>
           {restart.error && (
@@ -113,13 +96,13 @@ function FinishedHero({ summary, firstName }: { summary: Summary; firstName: str
   return (
     <section className="relative flex flex-col items-center text-center">
       <Confetti />
-      <span className="flex size-[72px] animate-pop items-center justify-center rounded-full bg-ok text-surface" aria-hidden="true">
-        <CheckIcon size={34} strokeWidth={3} />
+      <span className="flex size-[60px] animate-pop items-center justify-center rounded-full bg-ok-strong text-surface" aria-hidden="true">
+        <CheckIcon size={28} strokeWidth={3} />
       </span>
-      <h2 className="mt-3 text-[28px] leading-9 font-bold">{t.summary.wellDone(firstName)}</h2>
-      <p className="mt-1 text-[16px] text-ink-2">{t.summary.finished(summary.title)}</p>
+      <h2 className="mt-[12.9px] text-[23.5px] leading-8 font-extrabold">{t.summary.wellDone(firstName)}</h2>
+      <p className="mt-[0.5px] text-[15.1px] leading-5 text-ink-2">{t.summary.finished(summary.title)}</p>
       {summary.total > 0 && (
-        <p className="mt-3 rounded-full bg-ok-bg px-4 py-1 text-[15.5px] font-bold text-ok">
+        <p className="mt-[7.4px] flex h-[35px] items-center rounded-full bg-ok-wash px-[16px] text-[14px] font-bold text-ok-strong">
           {t.summary.correctCount(summary.correct, summary.total)} · {summary.attempt === 1 ? t.summary.firstAttempt : t.summary.attemptN(summary.attempt)}
         </p>
       )}
@@ -127,35 +110,52 @@ function FinishedHero({ summary, firstName }: { summary: Summary; firstName: str
   );
 }
 
-function RevisitHero({ summary, who }: { summary: Summary; who: string | null }) {
+/** Coming back to a moment: her latest score, and how it moved since the try before. */
+function RevisitHero({ summary }: { summary: Summary }) {
   return (
-    <HeroCard className="flex items-start gap-3 px-5 pt-4 pb-4">
-      <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-bold tracking-wide text-action uppercase">{t.summary.latestAttempt(summary.attempt, summary.attempt)}</p>
-        <h2 className="mt-1 text-[24px] leading-8 font-bold">{t.summary.yourSummary}</h2>
-        <p className="mt-1 text-[15.5px] leading-[22px] text-ink-2">{t.summary.latestTry(summary.title.split(/\s+at\s+/i)[0] ?? summary.title)}</p>
-      </div>
-      {who && (
-        <figure className="flex shrink-0 flex-col items-center gap-1">
-          <Face character={{ name: who, role: 'Parent', initials: 'P', posterUrl: null }} className="size-[72px] overflow-hidden rounded-xl" />
-          <figcaption className="text-[13px] font-semibold text-ink-2">{who}</figcaption>
-        </figure>
+    <section aria-label={t.summary.yourSummary} className="flex items-center justify-between gap-3 rounded-[20px] bg-aqua px-[16px] pt-[12.7px] pb-[14px]">
+      <h2 className="text-[22px] leading-7 font-bold">{t.summary.yourSummary}</h2>
+      {summary.total > 0 && (
+        <p className="text-right">
+          <span className="block text-[26.4px] leading-8 font-extrabold text-ok-strong">{t.summary.scoreOf(summary.correct, summary.total)}</span>
+          <span className="block text-[13.2px] leading-5 font-semibold text-ink-2">{t.summary.scoreSub(summary.previousCorrect)}</span>
+        </p>
       )}
-    </HeroCard>
+    </section>
+  );
+}
+
+/** "Now open": the moment this one unlocked, with who she'll meet there. */
+function NowOpen({ id, title, icon, who }: { id: string; title: string; icon?: MomentProgress['icon']; who: string | null }) {
+  const moment = useMoment(id);
+  const where = moment.data?.scene.split(/,\s*/)[0] ?? who ?? '';
+  return (
+    <Link viewTransition to={`/moments/${id}/learn`} className="mt-[17px] flex animate-rise items-center gap-[14px] rounded-[16px] bg-panel px-[13px] py-[15px] hover:brightness-[0.98]">
+      {who ? (
+        <Face character={{ name: who, role: 'Parent', initials: 'P', posterUrl: null }} className="size-[46px] shrink-0 overflow-hidden rounded-[4px]" />
+      ) : (
+        icon && <MomentIcon icon={icon} size={46} />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12.3px] leading-4 font-semibold tracking-[0.03em] text-ok-strong uppercase">{t.summary.nowOpenLabel}</span>
+        <span className="mt-[2px] block text-[16.9px] leading-6 font-bold break-words">{title}</span>
+        {where && <span className="block text-[13.5px] leading-5 text-ink-2">{where}</span>}
+      </span>
+    </Link>
   );
 }
 
 function WentWell({ items }: { items: string[] }) {
   if (!items.length) return null;
   return (
-    <section aria-labelledby="went-well" className="mt-6">
-      <h2 id="went-well" className="text-[14px] font-bold tracking-wide text-ink-2 uppercase">
+    <section aria-labelledby="went-well" className="mt-[15.3px]">
+      <h2 id="went-well" className="text-[12.2px] leading-4 font-semibold tracking-[0.03em] text-ink-2 uppercase">
         {t.summary.wentWell}
       </h2>
-      <ul className="mt-2 space-y-1.5">
+      <ul className="mt-[6.9px] space-y-[5.5px]">
         {items.map((line) => (
-          <li key={line} className="flex items-start gap-2 text-[17px] leading-6 font-semibold text-ok">
-            <CheckIcon size={17} strokeWidth={3} className="mt-1 shrink-0" />
+          <li key={line} className="flex items-start gap-[9px] text-[14.7px] leading-[20.6px] font-bold text-ok-strong">
+            <CheckIcon size={15} strokeWidth={3} className="mt-[3px] shrink-0" />
             {line}
           </li>
         ))}
@@ -164,38 +164,29 @@ function WentWell({ items }: { items: string[] }) {
   );
 }
 
-/** "You improved": more correct than last time, and the lines she got right after a slip. */
+/** "You improved": the lines she got right after a slip, last time against this time. */
 function Improved({ summary }: { summary: Summary }) {
   const items = summary.improved ?? [];
-  const up = summary.previousCorrect !== null && summary.correct > summary.previousCorrect;
-  if (!up && !items.length) return null;
+  if (!items.length) return null;
   return (
-    <section aria-labelledby="improved-heading" className="mt-6">
-      <h2 id="improved-heading" className="text-[22px] font-bold">
+    <section aria-labelledby="improved-heading" className="mt-[22px]">
+      <h2 id="improved-heading" className="text-[18.9px] leading-7 font-bold">
         {t.summary.improvedTitle}
       </h2>
-      {up && summary.previousCorrect !== null && (
-        <p className="mt-1.5 flex items-start gap-2 text-[17px] leading-6 font-semibold text-ok">
-          <TrendUpIcon size={20} className="mt-0.5 shrink-0" />
-          {t.summary.improvedBy(summary.correct, summary.previousCorrect, summary.total)}
-        </p>
-      )}
-      {items.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-2.5">
-          {items.map((item) => (
-            <li key={`${item.turnId}:${item.when}`} className="rounded-card border border-line bg-surface px-4 py-3.5">
-              <p className="text-[15.5px] leading-snug text-ink-2">
-                <span className="mr-2 text-[13px] font-semibold tracking-wide uppercase">{item.when === 'again' ? t.summary.improvedAgain : t.summary.lastTimeLabel}</span>
-                <HighlightedText text={item.before} phrases={item.beforeWrongs} underline />
-              </p>
-              <p className="mt-2 text-[19px] leading-snug font-bold text-ink">
-                <span className="mr-2 text-[13px] font-semibold tracking-wide text-ok uppercase">{t.summary.thisTimeLabel}</span>
-                <HighlightedText text={item.after} improved={item.words} />
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="mt-[11px] flex flex-col gap-[10px]">
+        {items.map((item) => (
+          <li key={`${item.turnId}:${item.when}`} className="rounded-[16px] border border-edge bg-surface px-[20px] pt-[19px] pb-[16px]">
+            <p className="text-[14.5px] leading-5 text-ink-2">
+              <span className="mr-[10px] text-[12.3px] font-semibold tracking-[0.02em] uppercase">{item.when === 'again' ? t.summary.improvedAgain : t.summary.lastTimeLabel}</span>
+              <HighlightedText text={item.before} phrases={item.beforeWrongs} />
+            </p>
+            <p className="mt-[10px] text-[17.2px] leading-[27px] font-bold text-ink">
+              <span className="mr-[10px] text-[12.3px] font-semibold tracking-[0.02em] text-ok-strong uppercase">{t.summary.thisTimeLabel}</span>
+              <HighlightedText text={item.after} improved={item.words} />
+            </p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -205,21 +196,21 @@ function PractiseList({ summary }: { summary: Summary }) {
   const slips = summary.practise.flatMap((item) => slipsOf(item).map((slip, i) => ({ ...slip, transcript: item.transcript, key: `${item.turnId}:${i}` })));
   const together = summary.practise.filter((item) => item.corrected);
   return (
-    <section aria-labelledby="practise-heading" className="mt-6">
+    <section aria-labelledby="practise-heading" className="mt-[20px]">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="practise-heading" className="text-[22px] font-bold">
-          {t.summary.sentencesToPractise(slips.length)}
+        <h2 id="practise-heading" className="text-[18.9px] leading-7 font-bold">
+          {t.summary.sentencesToPractise}
         </h2>
-        {slips.length > 0 && <span className="shrink-0 rounded-full bg-sky px-3 py-1 text-[14px] font-bold text-action">{t.summary.fromThisTry(slips.length)}</span>}
+        {slips.length > 0 && <span className="flex h-[27px] shrink-0 items-center rounded-full bg-action-wash-2 px-[11px] text-[13.4px] font-bold text-action">{t.summary.fromThisTry(slips.length)}</span>}
       </div>
       {slips.length === 0 ? (
         <p className="mt-3 rounded-card bg-ok-bg px-4 py-3 text-[15.5px] font-semibold text-ok">{t.summary.nothingToPractise}</p>
       ) : (
-        <ol className="mt-3 flex flex-col gap-3">
+        <ol className="mt-[7.9px] flex flex-col gap-[10px]">
           {slips.map((slip, i) => (
-            <li key={slip.key} className="animate-rise rounded-card border border-line bg-surface px-4 pt-3.5 pb-4">
-              <p className="flex items-center gap-2">
-                <span className="flex size-8 items-center justify-center rounded-full bg-action text-[15px] font-bold text-on-action" aria-hidden="true">
+            <li key={slip.key} className="animate-rise rounded-[16px] border border-edge bg-surface px-[14.6px] pt-[14px] pb-[14px]">
+              <p className="flex items-center gap-[10px]">
+                <span className="flex size-[23px] items-center justify-center rounded-full bg-action text-[13px] font-bold text-on-action" aria-hidden="true">
                   {i + 1}
                 </span>
                 <CategoryBadge category={slip.category} />
@@ -227,12 +218,11 @@ function PractiseList({ summary }: { summary: Summary }) {
               <p className="sr-only">
                 {t.summary.youSaid} {slip.transcript}. {t.summary.better} “{slip.better}”{slip.tip ? ` ${t.conversation.tip}: ${slip.tip}` : ''}
               </p>
-              <div aria-hidden="true" className="mt-2.5">
-                <SaidTry transcript={slip.transcript} fix={slip} tip={slip.tip} condensed={slips.length > 1} />
+              <div aria-hidden="true" className="mt-[10px]">
+                <SaidTry transcript={slip.transcript} fix={slip} tip={slip.tip} condensed={slips.length > 1} summary />
               </div>
-              <div className="mt-3 flex items-center gap-2">
+              <div className="mt-[12px] flex items-center gap-2">
                 <ListenPill text={slip.better} speechId={`summary:${slip.key}`} />
-                <SaveLineButton text={slip.better} momentId={summary.momentId} className="ml-auto" />
               </div>
             </li>
           ))}

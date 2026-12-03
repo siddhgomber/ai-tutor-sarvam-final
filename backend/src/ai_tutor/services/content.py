@@ -32,6 +32,11 @@ class KnownFixIn(Camel):
     pattern: str = Field(min_length=1, max_length=200)
     wrong: str = Field(min_length=1, max_length=200)
     better: str = Field(min_length=1, max_length=500)
+    tip: str | None = Field(default=None, max_length=200)
+    category: str | None = Field(default=None, max_length=24)
+    natural: str | None = Field(default=None, max_length=300)
+    # What she did well in a reply with this slip ("You answered her worry clearly").
+    praise: str | None = Field(default=None, max_length=160)
 
     @field_validator("pattern")
     @classmethod
@@ -50,6 +55,7 @@ class TurnIn(Camel):
     video_url: str | None = Field(default=None, max_length=500)
     demo_reply: str = Field(default="", max_length=500)
     known_fixes: list[KnownFixIn] = Field(default_factory=list, max_length=10)
+    praise: str | None = Field(default=None, max_length=160)
     min_level: int = Field(default=1, ge=1, le=4)
 
     @field_validator("video_url")
@@ -117,12 +123,13 @@ def moment_from_db(m: Moment) -> MomentIn:
             TurnIn(
                 id=t.id,
                 parent_line=t.parent_line,
-                hint=SentenceHint(kind="sentence", text=t.hint_text or "")
+                hint=SentenceHint(kind="sentence", text=t.hint_text or "", starters=t.hint_options or None)
                 if t.hint_kind == "sentence"
                 else StartersHint(kind="starters", options=t.hint_options or [""]),
                 video_url=t.video_url,
                 demo_reply=t.demo_reply,
                 known_fixes=[KnownFixIn.model_validate(k) for k in t.known_fixes],
+                praise=t.praise,
                 min_level=t.min_level,
             )
             for t in m.turns
@@ -153,7 +160,7 @@ def to_public(m: Moment) -> MomentOut:
             TurnOut(
                 id=t.id,
                 parent_line=t.parent_line,
-                hint=SentenceHint(kind="sentence", text=t.hint_text or "")
+                hint=SentenceHint(kind="sentence", text=t.hint_text or "", starters=t.hint_options or None)
                 if t.hint_kind == "sentence"
                 else StartersHint(kind="starters", options=t.hint_options or [""]),
                 video_url=t.video_url,
@@ -180,10 +187,11 @@ def apply_moment(m: Moment, data: MomentIn) -> None:
         row.parent_line = t.parent_line
         row.hint_kind = t.hint.kind
         row.hint_text = t.hint.text if isinstance(t.hint, SentenceHint) else None
-        row.hint_options = t.hint.options if isinstance(t.hint, StartersHint) else None
+        row.hint_options = t.hint.options if isinstance(t.hint, StartersHint) else (t.hint.starters or None)
         row.video_url = t.video_url
         row.demo_reply = t.demo_reply
-        row.known_fixes = [k.model_dump() for k in t.known_fixes]
+        row.known_fixes = [k.model_dump(exclude_none=True) for k in t.known_fixes]
+        row.praise = t.praise
         row.min_level = t.min_level
         turns.append(row)
     m.turns = turns

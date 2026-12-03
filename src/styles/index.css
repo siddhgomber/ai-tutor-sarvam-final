@@ -3,18 +3,40 @@
 /*
  * Design tokens taken from the AI Tutor Figma file (sampled from the 2x exports).
  * They sit on top of the Buddy's World palette: the header blue and aqua panels are the same,
- * the Figma file uses a brighter action blue (#003EF2) than Buddy's World deep blue.
+ * the Figma file uses a brighter action blue (#003EEC in v5) than Buddy's World deep blue.
  */
 @theme {
   --font-sans: 'Nunito Variable', 'Nunito', ui-rounded, system-ui, sans-serif;
 
   --color-header: #1f92fc; /* app bar */
-  --color-action: #003ef2; /* buttons, links, progress, mic */
+  --color-action: #003eec; /* buttons, links, progress, mic */
   --color-action-strong: #0032c4; /* hover / pressed */
   --color-sky: #d5edff; /* pills, learner bubbles, icon wells */
-  --color-aqua: #ebffff; /* hero cards, "You Could Say" panel */
-  --color-ink: #2c2b2b; /* primary text */
-  --color-ink-2: #565656; /* secondary text */
+  --color-aqua: #e7fbfa; /* hero cards, "You Could Say" panel */
+  --color-ink: #222428; /* primary text */
+  --color-ink-2: #5c5f63; /* secondary text */
+  --color-muted: #71767e; /* small labels and footnotes (v5) */
+  /* v5 surfaces and text (light; dark values below) */
+  --color-ok-strong: #1f7744;
+  --color-ok-wash: #e6f4ec;
+  --color-ok-line: #bfe0cd;
+  --color-quiet: #5d636b;
+  --color-quiet-2: #6b717a;
+  --color-panel: #f5f6f8;
+  --color-edge: #e6e8eb;
+  --color-bar-off: #dcdfe3;
+  --color-action-wash: #eef3ff;
+  --color-action-wash-2: #e7eeff;
+  --color-halo: #dfe7fd;
+  --color-slip-wash: #fde8ee;
+  --color-slip-line: #f0cfda;
+  --color-aqua-line: #cfe8e5;
+  --color-peach: #fff1dd;
+  --color-peach-ink: #5c3700;
+  --color-privacy: #3b4a58;
+  --color-ink-strong: #10151d;
+  --color-ink-soft: #43474f;
+  --color-leave: #c23a55;
   --color-sage: #4f6b63; /* "Only you see your practice" (darkened from #68837B for AA contrast) */
   --color-line: #d5d9dc; /* dividers, idle progress */
   --color-mist: #f7f7f7; /* feedback area, locked rows, practise items */
@@ -36,7 +58,7 @@
   --color-danger-wash: #fde8e8;
   --color-bubble-line: #b9d6ee;
   --color-slip: #b3205a; /* grammar slips, category badges, fix chips */
-  --color-me: #e8edff; /* her chat bubbles */
+  --color-me: #e8f0fd; /* her chat bubbles */
   --color-skin: #f1d6c3;
   --color-skin-ink: #6b4a35;
 
@@ -130,6 +152,27 @@
   --color-aqua: #11272f;
   --color-ink: #e8edf2;
   --color-ink-2: #a9b4bf;
+  --color-muted: #9aa3ad;
+  --color-ok-strong: #74e3a2;
+  --color-ok-wash: #12351f;
+  --color-ok-line: #2b5a3f;
+  --color-quiet: #a3acb6;
+  --color-quiet-2: #8d96a0;
+  --color-panel: #19222d;
+  --color-edge: #2c3846;
+  --color-bar-off: #34404d;
+  --color-action-wash: #17284a;
+  --color-action-wash-2: #1d3352;
+  --color-halo: #22355a;
+  --color-slip-wash: #3a1d28;
+  --color-slip-line: #5a2a3c;
+  --color-aqua-line: #2f4a66;
+  --color-peach: #3a2a12;
+  --color-peach-ink: #ffd59a;
+  --color-privacy: #b5c2cf;
+  --color-ink-strong: #f1f4f7;
+  --color-ink-soft: #b8c0c9;
+  --color-leave: #ff8fa6;
   --color-sage: #93b8ac;
   --color-line: #2c3846;
   --color-mist: #19222d;

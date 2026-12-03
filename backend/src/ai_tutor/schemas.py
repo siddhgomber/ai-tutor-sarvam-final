@@ -22,6 +22,9 @@ MomentKind = Literal["programme", "anytime", "baseline"]
 class SentenceHint(Camel):
     kind: Literal["sentence"]
     text: str = Field(min_length=1, max_length=500)
+    # A few words to start from ("Don’t worry, she…"), shown before the full answer. Optional:
+    # the app makes them from `text` when absent.
+    starters: list[str] | None = Field(default=None, max_length=4)
 
 
 class StartersHint(Camel):
@@ -60,6 +63,8 @@ class Lesson(Camel):
     intro: str = Field(default="", max_length=300)
     phrases: list[LessonPhrase] = Field(default_factory=list, max_length=8)
     tip: str = Field(default="", max_length=300)
+    # One line under "Tap and speak your reply" during the role-play ("Strengths first, then…").
+    call_tip: str = Field(default="", max_length=120)
 
 
 class MomentOut(Camel):
@@ -100,6 +105,7 @@ class Feedback(Camel):
     category: str | None = None  # tense, agreement, article… (badge on the correction card)
     more_fixes: list[Slip] = []  # other slips, most important first (up to 3)
     corrected: str | None = None  # her whole reply with every slip fixed, when there are several
+    natural: str | None = None  # optional: how a fluent speaker might say it ("…she will settle in quickly.")
 
 
 class ReplyOut(Camel):

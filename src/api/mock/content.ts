@@ -14,8 +14,13 @@ export interface MockTurn extends Turn {
   /** 1 calm · 2 surprise follow-up · 3 worried · 4 upset or fast-talking. */
   minLevel: number;
   /** Mistakes the mock evaluator recognises for this line, on top of the generic rules. */
-  knownFixes?: Array<{ pattern: RegExp } & GrammarFix>;
+  knownFixes?: Array<{ pattern: RegExp } & KnownFix>;
+  /** What she did well when the reply has no slips. */
+  praise?: string;
 }
+
+/** A scripted mistake: optional rule, category and a more natural phrasing. */
+export type KnownFix = GrammarFix & { tip?: string; category?: string; natural?: string; praise?: string };
 
 export interface MockMoment extends Omit<Moment, 'turns'> {
   turns: MockTurn[];
@@ -24,7 +29,7 @@ export interface MockMoment extends Omit<Moment, 'turns'> {
 }
 
 interface RawTurn extends Omit<MockTurn, 'knownFixes'> {
-  knownFixes?: Array<{ pattern: string } & GrammarFix>;
+  knownFixes?: Array<{ pattern: string } & KnownFix>;
 }
 
 export const MOMENTS: MockMoment[] = script.moments.map((m) => ({

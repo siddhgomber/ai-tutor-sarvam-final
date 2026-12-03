@@ -141,7 +141,7 @@ def test_reply_summary_and_phrasebook_carry_every_slip(learner: TestClient) -> N
         headers=CSRF,
     )
     feedback = r.json()["feedback"]
-    assert feedback["category"] == "tense" and feedback["fix"]["better"] == "She will settle in quickly."
+    assert feedback["category"] == "tense" and feedback["fix"]["better"] == "Don’t worry, she will settle quickly."
     assert feedback["moreFixes"] == [
         {
             "wrong": "have",
@@ -150,7 +150,7 @@ def test_reply_summary_and_phrasebook_carry_every_slip(learner: TestClient) -> N
             "category": "agreement",
         }
     ]
-    assert feedback["corrected"] == "She will settle in quickly. She has her favourite toy."
+    assert feedback["corrected"] == "Don’t worry, she will settle quickly. She has her favourite toy."
 
     # Every corrected line can be heard and saved.
     for text in ("She has her favourite toy.", feedback["corrected"]):

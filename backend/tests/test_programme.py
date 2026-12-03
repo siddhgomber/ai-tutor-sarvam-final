@@ -103,7 +103,7 @@ def test_onboarding_home_and_baseline(app_client: TestClient, settings: Settings
         headers=CSRF,
     )
     assert r.json() == {
-        "quietMode": False,
+        "quietMode": True,  # typing first until she turns it off
         "nudgeTime": None,
         "hardestMomentId": "upset-parent",
         "consented": True,
@@ -150,11 +150,14 @@ def test_day_five_is_harder_and_suggests_a_story(app_client: TestClient, setting
     assert app_client.get("/api/tutor/home").json()["storySuggested"] is False
 
 
-def test_week_two_opens_on_day_six(app_client: TestClient, settings: Settings) -> None:
+def test_moments_open_in_order_not_by_day(app_client: TestClient, settings: Settings) -> None:
     enter(app_client)
     add_days(settings, "teacher-1", past_days(5))
     status = {m["id"]: m["status"] for m in app_client.get("/api/tutor/progress").json()["moments"]}
-    assert status["parent-meeting"] == "available" and status["upset-parent"] == "locked"
+    assert status["morning-greeting"] == "available" and status["pickup-update"] == "locked"
+    play_through(app_client, "morning-greeting")
+    status = {m["id"]: m["status"] for m in app_client.get("/api/tutor/progress").json()["moments"]}
+    assert status["pickup-update"] == "available" and status["parent-meeting"] == "locked"
 
 
 def test_preferences(app_client: TestClient) -> None:

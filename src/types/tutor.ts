@@ -12,7 +12,7 @@ export const MomentIdSchema = z.string().check(z.regex(/^[a-z0-9-]{1,64}$/));
 export type MomentId = z.infer<typeof MomentIdSchema>;
 
 export const HintSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('sentence'), text: z.string() }),
+  z.object({ kind: z.literal('sentence'), text: z.string(), starters: z.optional(z.nullable(z.array(z.string()))) }),
   z.object({ kind: z.literal('starters'), options: z.array(z.string()).check(z.minLength(1)) }),
 ]);
 export type Hint = z.infer<typeof HintSchema>;
@@ -50,6 +50,8 @@ export const LessonSchema = z.object({
   intro: z.string(),
   phrases: z.array(z.object({ text: z.string(), note: z.string() })),
   tip: z.string(),
+  /** One line under "Tap and speak your reply" during the role-play. */
+  callTip: z.optional(z.string()),
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 
@@ -96,6 +98,8 @@ export const FeedbackSchema = z.object({
   moreFixes: z.optional(z.array(SlipSchema)),
   /** Her whole reply with every slip fixed, when there are several. */
   corrected: z.optional(z.nullable(z.string())),
+  /** Optional: how a fluent speaker might say the fixed sentence ("…she will settle in quickly."). */
+  natural: z.optional(z.nullable(z.string())),
 });
 export type Feedback = z.infer<typeof FeedbackSchema>;
 

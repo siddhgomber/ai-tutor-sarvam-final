@@ -25,7 +25,7 @@ export const HintPanel = memo(function HintPanel({
   const [asked, setAsked] = useState(!redo);
   const [full, setFull] = useState(false);
   const answerId = useId();
-  const options = hint.kind === 'starters' ? hint.options : startersOf(hint.text);
+  const options = hint.kind === 'starters' ? hint.options : (hint.starters ?? startersOf(hint.text));
   const answer = hint.kind === 'sentence' ? hint.text : null;
 
   if (!asked) {
@@ -50,37 +50,35 @@ export const HintPanel = memo(function HintPanel({
   };
 
   return (
-    <section aria-label={t.conversation.hintLabel} className="rounded-card bg-aqua px-4 pt-3 pb-3">
-      <h2 className="text-[15.5px] font-semibold text-ink-2">{t.conversation.youCouldStartWith}</h2>
-      <ul className="mt-2 flex flex-wrap gap-2">
+    <section aria-label={t.conversation.hintLabel} className="rounded-[18px] bg-aqua px-[13.7px] pt-[11px] pb-[13.5px]">
+      <h2 className="text-[14.3px] leading-6 font-semibold text-ink-2">{t.conversation.youCouldStartWith}</h2>
+      <ul className="mt-[6.5px] flex flex-wrap gap-[8.2px]">
         {options.map((option) => (
-          <li key={option} className="rounded-xl bg-surface px-3 py-2 text-[16.5px] font-semibold">
+          <li key={option} className="flex h-[35.4px] items-center rounded-[10px] bg-surface px-[11.6px] text-[16px] font-bold">
             {option}
           </li>
         ))}
       </ul>
       {answer &&
         (full ? (
-          <div id={answerId} className="mt-3 rounded-[14px] bg-surface px-3.5 pt-2.5 pb-3">
+          <div id={answerId} className="mt-[10px] border-t border-aqua-line pt-[10.9px]">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12.5px] font-bold tracking-wide text-ink-2 uppercase">{t.conversation.fullAnswer}</p>
-              <button type="button" onClick={() => toggle(false)} aria-expanded={true} aria-controls={answerId} className="inline-flex items-center gap-1 rounded-full text-[15px] font-bold text-action hover:underline">
+              <p className="text-[12.3px] leading-4 font-semibold tracking-[0.03em] text-ink-2 uppercase">{t.conversation.fullAnswer}</p>
+              <button type="button" onClick={() => toggle(false)} aria-expanded={true} aria-controls={answerId} className="inline-flex items-center gap-[6px] rounded-full text-[15.3px] font-bold text-action hover:underline">
                 {t.conversation.hideFullAnswer}
-                <ChevronUpIcon size={16} />
+                <ChevronUpIcon size={15} strokeWidth={2.6} />
               </button>
             </div>
-            <div className="mt-1 flex items-start gap-2">
-              <p className="flex-1 text-[16.5px] leading-6">{answer}</p>
-              <span className="flex shrink-0 gap-1.5">
-                <SpeakerButton text={answer} speechId={`hint:${turnId}`} size="sm" />
-                <SaveLineButton text={answer} size="sm" />
-              </span>
-            </div>
+            <p className="mt-[0.5px] text-[16.4px] leading-[23.1px] font-bold text-ink">“{answer}”</p>
+            <span className="sr-only">
+              <SpeakerButton text={answer} speechId={`hint:${turnId}`} size="sm" />
+              <SaveLineButton text={answer} size="sm" />
+            </span>
           </div>
         ) : (
-          <button type="button" onClick={() => toggle(true)} aria-expanded={false} className="mt-2.5 inline-flex items-center gap-1 rounded-full text-[16px] font-bold text-action hover:underline">
+          <button type="button" onClick={() => toggle(true)} aria-expanded={false} className="mt-[8.4px] inline-flex items-center gap-[9px] rounded-full text-[15.3px] leading-6 font-bold text-action hover:underline">
             {t.conversation.showFullAnswer}
-            <ChevronDownIcon size={17} />
+            <ChevronDownIcon size={15} strokeWidth={2.6} />
           </button>
         ))}
     </section>

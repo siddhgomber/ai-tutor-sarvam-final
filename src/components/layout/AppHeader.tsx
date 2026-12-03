@@ -12,17 +12,17 @@ interface AppHeaderProps {
 /** Blue app bar from the design: back chevron + bold white title. */
 export function AppHeader({ title, onBack, right }: AppHeaderProps) {
   return (
-    <header className="sticky top-0 z-20 bg-header pt-[max(env(safe-area-inset-top),38px)] pb-2.5 text-white">
-      <div className="flex h-14 items-center gap-2.5 pr-5 pl-3.5">
+    <header className="sticky top-0 z-20 bg-header pt-[env(safe-area-inset-top)] text-white">
+      <div className="flex h-[59px] items-center gap-[6px] pr-5 pl-[5.3px]">
         <button
           type="button"
           onClick={onBack}
           aria-label={t.common.back}
-          className="-ml-0.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-white"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/15 focus-visible:outline-white"
         >
-          <ChevronLeftIcon size={26} />
+          <ChevronLeftIcon size={24} />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-[22px] leading-tight font-bold">{title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-[20.4px] leading-tight font-bold">{title}</h1>
         {right}
       </div>
     </header>

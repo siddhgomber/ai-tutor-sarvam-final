@@ -3,6 +3,7 @@ import { useParams } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { useBack } from '@/hooks/useBack';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { ApiError } from '@/api/types';
 import type { Moment, Reply, Run } from '@/types/tutor';
 import type { RecorderStatus } from '@/hooks/useRecorder';
@@ -11,13 +12,13 @@ import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
 import { BottomSheet } from '@/components/ui/Controls';
-import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, StopIcon, WifiOffIcon } from '@/components/ui/Icons';
+import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, WifiOffIcon } from '@/components/ui/Icons';
 import { Pill } from '@/components/ui/Pill';
 import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
 import { CorrectionCard, LiveBubble, ParentBubble, UserBubble } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
-import { sceneFor } from './portraitLook';
+import { lookFor, sceneFor } from './portraitLook';
 import { useConversation, type ConversationPhase } from './useConversation';
 
 const isNetwork = (e: Error | null) => e instanceof ApiError && e.code === 'network';
@@ -47,6 +48,7 @@ export default function ConversationPage() {
   const c = useConversation(momentId);
   const back = useBack('/');
   const online = useOnline();
+  const wide = useMediaQuery('(min-width: 900px)');
   const [chat, setChat] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [fullAnswer, setFullAnswer] = useState(false);
@@ -77,13 +79,34 @@ export default function ConversationPage() {
   const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
-    <Screen className="h-dvh min-h-0">
+    <Screen className="h-dvh min-h-0 min-[900px]:max-w-none">
       <AppHeader title={moment.title} onBack={askLeave} />
 
+      <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
+      {/* Tablet and web (W01): the parent and the scene stay on the left, the conversation on the right. */}
+      {wide && (
+      <aside className="flex w-[521px] shrink-0 flex-col border-r border-edge px-[20px] pt-[20px]">
+        <AvatarStage
+          character={moment.character}
+          line={turn.parentLine}
+          speaking={c.speakingParent}
+          compact={false}
+          tall
+          videoUrl={turn.videoUrl}
+          scene={sceneFor(moment)}
+          mood={turn.mood}
+          thinking={phase === 'checking'}
+        />
+        <p className="mt-[12px] rounded-[14px] bg-panel px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
+          <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
+        </p>
+      </aside>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col">
       <main className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 px-5 pt-3">
+        <div className="shrink-0 px-[15.4px] pt-[9.5px] min-[900px]:px-[24px] min-[900px]:pt-[18px]">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[17px] font-bold text-ink" aria-hidden="true">
+            <span className="text-[15.2px] leading-6 font-bold text-ink" aria-hidden="true">
               {responseLabel}
             </span>
             {c.quick && <Pill className="mr-auto shrink-0 text-[12px]">{t.conversation.quick}</Pill>}
@@ -92,79 +115,80 @@ export default function ConversationPage() {
               onClick={() => setChat((v) => !v)}
               aria-pressed={chat}
               className={cn(
-                'inline-flex h-10 shrink-0 items-center gap-2 rounded-full border-2 border-action px-4 text-[16px] font-bold transition-colors',
+                'mr-[0.8px] inline-flex h-[35.3px] shrink-0 items-center gap-[7px] rounded-full border-[1.5px] border-action pr-[14.5px] pl-[14px] text-[14px] font-bold transition-colors',
                 chat ? 'bg-action text-on-action hover:bg-action-strong' : 'bg-surface text-action hover:bg-sky/50',
               )}
             >
-              <ChatsIcon size={18} />
+              <ChatsIcon size={16} strokeWidth={2.2} />
               {chat ? t.conversation.hideChat : t.conversation.showChat}
             </button>
           </div>
-          <ProgressBar value={position} max={total} label={responseLabel} className="mt-3" />
+          <ProgressBar value={position} max={total} label={responseLabel} className="mt-[8.2px] h-[5px] bg-edge" />
         </div>
 
         <Talk dep={`${run.turnIndex}:${phase}:${c.caption}:${chat}:${c.reply?.attempt ?? 0}`}>
-          {showStage && (
-            <div className="-mx-4">
-              <AvatarStage
-                character={moment.character}
-                line={turn.parentLine}
-                speaking={c.speakingParent}
-                compact={false}
-                videoUrl={turn.videoUrl}
-                scene={sceneFor(moment)}
-                mood={turn.mood}
-                thinking={phase === 'checking'}
-                onHearAgain={waiting && !c.speakingParent ? c.hearAgain : undefined}
-              />
+          {showStage && !wide && (
+            <div>
+            <AvatarStage
+              character={moment.character}
+              line={turn.parentLine}
+              speaking={c.speakingParent}
+              compact={false}
+              videoUrl={turn.videoUrl}
+              scene={sceneFor(moment)}
+              mood={turn.mood}
+              thinking={phase === 'checking'}
+            />
             </div>
           )}
-          {showStage && phase !== 'listening' && phase !== 'checking' && (
-            <p className="mt-3 rounded-card bg-mist px-4 py-3 text-[15px] leading-[22px] text-ink-2">
+          {showStage && !wide && !fullAnswer && (
+            <p className="mt-[10.8px] rounded-[14px] bg-panel px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
               <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
             </p>
           )}
 
-          <Transcript moment={moment} run={run} phase={phase} reply={c.reply} caption={c.caption} all={chat || phase === 'feedback'} baseline={c.isBaseline} onSayAgain={sayAgain} />
+          <Transcript
+            moment={moment}
+            run={run}
+            phase={phase}
+            reply={c.reply}
+            caption={c.caption}
+            all={chat || phase === 'feedback'}
+            chat={chat}
+            baseline={c.isBaseline}
+          />
 
-          {phase === 'checking' && (
-            <p className="mt-2 flex items-center justify-end gap-2 text-[14.5px] font-semibold text-ink-2" role="status">
-              <span className="flex gap-1" aria-hidden="true">
-                {[0, 1, 2].map((i) => (
-                  <span key={i} className="size-2 animate-bounce rounded-full bg-action" style={{ animationDelay: `${i * 140}ms`, opacity: 1 - i * 0.3 }} />
-                ))}
-              </span>
-              {t.conversation.checking}
+          {phase === 'listening' && (
+            <p className="mt-[1.6px] mr-[4.6px] flex items-center justify-end gap-[6px] text-[13.4px] leading-5 font-semibold text-stop" role="status">
+              <span className="size-[8px] animate-pulse rounded-full bg-stop" aria-hidden="true" />
+              {t.conversation.recordingTitle} · {t.conversation.recordingSub}
             </p>
           )}
+          {phase === 'checking' && <p className="sr-only" role="status">{t.conversation.checking}</p>}
 
           {phase === 'feedback' && c.reply && !c.isBaseline && (
-            <div className="mt-3">
+            <div className="mt-[11.5px]">
               <CorrectionCard reply={c.reply} momentId={moment.id} onRetry={sayAgain} />
             </div>
           )}
 
           {waiting && (
-            <div className="mt-3 flex flex-col items-start gap-3">
+            <div className="mt-[8.6px] flex flex-col items-start gap-3">
               {offline ? (
                 <OfflineCard position={position} onRetry={() => void c.startRecording()} />
               ) : micOff && !c.typing ? (
-                <MicOffCard onRetry={() => void c.startRecording()} onType={() => {
-                  c.setTyping(true);
-                  requestTypingFocus();
-                }} />
+                <MicOffCard
+                  onRetry={() => void c.startRecording()}
+                  onType={() => {
+                    c.setTyping(true);
+                    requestTypingFocus();
+                  }}
+                />
               ) : (
                 <>
-                  {!c.speakingParent && (
-                    <Pill className="gap-1.5 px-3 py-1 text-[15px]">
-                      <MicIcon size={16} />
-                      {t.conversation.yourTurn}
-                    </Pill>
-                  )}
                   {phase === 'not-heard' ? (
-                    <Notice icon={<EarIcon size={22} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
-                  ) : c.typing || c.speakingParent ? null : (
-                    // The suggestion waits until she has heard the parent out.
+                    <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
+                  ) : c.typing ? null : (
                     <div className="w-full">
                       <HintPanel key={turn.id} hint={turn.hint} turnId={turn.id} redo={run.runNumber > 1 && !c.isBaseline} onReveal={setFullAnswer} />
                     </div>
@@ -177,15 +201,17 @@ export default function ConversationPage() {
         </Talk>
       </main>
 
-      <Footer c={c} offline={offline} micOff={micOff} fullAnswer={fullAnswer} />
+      <Footer c={c} offline={offline} micOff={micOff} fullAnswer={fullAnswer} chat={chat} />
+      </div>
+      </div>
       <Announcer phase={phase} reply={c.reply} />
 
       <BottomSheet open={leaving} title={t.conversation.leaveTitle} onClose={() => setLeaving(false)}>
-        <p className="mx-auto mt-2 max-w-[300px] text-[15.5px] leading-[22px] text-ink-2">{t.conversation.leaveBody(position)}</p>
-        <Button block className="mt-6" onClick={() => setLeaving(false)}>
+        <p className="mx-auto mt-[6.9px] max-w-[320px] text-[15.5px] leading-[22px] text-ink-2">{t.conversation.leaveBody(position)}</p>
+        <Button block className="mt-[14.9px] h-[52.3px] text-[16px]" onClick={() => setLeaving(false)}>
           {t.conversation.keepPractising}
         </Button>
-        <button type="button" onClick={back} className="mt-3 h-11 w-full rounded-full text-[17px] font-bold text-danger-ink hover:bg-danger-wash">
+        <button type="button" onClick={back} className="mt-[12.5px] h-11 w-full rounded-full text-[16px] font-bold text-leave hover:bg-danger-wash">
           {t.conversation.leaveForNow}
         </button>
       </BottomSheet>
@@ -202,22 +228,22 @@ function Talk({ dep, children }: { dep: string; children: ReactNode }) {
     el.scrollTop = el.scrollHeight;
   }, [dep]);
   return (
-    <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-4">
+    <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-[15.4px] pt-[10px] pb-[13.5px] min-[900px]:px-[24px]">
       {children}
     </div>
   );
 }
 
-function Notice({ icon, title, body, alert, children }: { icon: ReactNode; title: string; body: string; alert?: boolean; children?: ReactNode }) {
+function Notice({ icon, title, body, alert, tone = 'grey', children }: { icon: ReactNode; title: string; body: string; alert?: boolean; tone?: 'grey' | 'white'; children?: ReactNode }) {
   return (
-    <section role={alert ? 'alert' : undefined} className="w-full rounded-card bg-mist px-4 py-4">
-      <div className="flex items-start gap-3.5">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface text-action" aria-hidden="true">
+    <section role={alert ? 'alert' : undefined} className={cn('w-full rounded-[14px] px-[13px] pt-[14px] pb-[16px]', tone === 'white' ? 'border border-edge bg-surface' : 'bg-panel')}>
+      <div className="flex items-start gap-[13px]">
+        <span className={cn('flex size-[44px] shrink-0 items-center justify-center rounded-full', tone === 'white' ? 'bg-panel text-ink' : 'bg-surface text-action')} aria-hidden="true">
           {icon}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[18px] leading-6 font-bold">{title}</h2>
-          <p className="mt-0.5 text-[15px] leading-[22px] text-ink-2">{body}</p>
+          <h2 className="text-[17px] leading-6 font-bold">{title}</h2>
+          <p className="mt-[1.5px] text-[14px] leading-5 text-ink-2">{body}</p>
         </div>
       </div>
       {children}
@@ -228,8 +254,8 @@ function Notice({ icon, title, body, alert, children }: { icon: ReactNode; title
 function OfflineCard({ position, onRetry }: { position: number; onRetry: () => void }) {
   return (
     <Notice icon={<WifiOffIcon size={20} className="text-ink" />} title={t.conversation.offlineTitle} body={t.conversation.offlineBody(position)} alert>
-      <Button variant="outline" block className="mt-4" onClick={onRetry}>
-        <RetryIcon size={18} />
+      <Button variant="outline" block className="mt-[11.6px] h-[50px] text-[16px]" onClick={onRetry}>
+        <RetryIcon size={17} />
         {t.conversation.tryAgain}
       </Button>
     </Notice>
@@ -238,13 +264,13 @@ function OfflineCard({ position, onRetry }: { position: number; onRetry: () => v
 
 function MicOffCard({ onRetry, onType }: { onRetry: () => void; onType: () => void }) {
   return (
-    <Notice icon={<MicOffIcon size={20} className="text-stop" />} title={t.conversation.micOffTitle} body={t.conversation.micOffBody} alert>
-      <Button block className="mt-4" onClick={onRetry}>
-        {t.conversation.tryAgain}
+    <Notice tone="white" icon={<MicOffIcon size={20} />} title={t.conversation.micOffTitle} body={t.conversation.micOffBody} alert>
+      <Button block className="mt-[12.4px] h-[47.7px] text-[16px]" onClick={onRetry}>
+        {t.conversation.openSettings}
       </Button>
-      <Button variant="ghost" size="md" block className="mt-1" onClick={onType}>
+      <button type="button" onClick={onType} className="sr-only focus:not-sr-only focus:mt-2 focus:block focus:w-full focus:text-center focus:text-[15px] focus:font-bold focus:text-action">
         {t.conversation.typeInstead}
-      </Button>
+      </button>
     </Notice>
   );
 }
@@ -256,8 +282,8 @@ function Transcript({
   reply,
   caption,
   all,
+  chat,
   baseline,
-  onSayAgain,
 }: {
   moment: Moment;
   run: Run;
@@ -266,8 +292,8 @@ function Transcript({
   caption: string;
   /** The whole conversation so far ("Show chat"), else just this line. */
   all: boolean;
+  chat: boolean;
   baseline: boolean;
-  onSayAgain: () => void;
 }) {
   const items = run.turnIds
     .slice(0, run.turnIndex + 1)
@@ -275,20 +301,24 @@ function Transcript({
     .filter((x): x is Moment['turns'][number] => Boolean(x));
   const plain = (r: Reply): Reply => ({ ...r, feedback: { ...r.feedback, fix: null, moreFixes: [] } });
   const shown = all && phase !== 'feedback' ? items : items.slice(-1);
+  // While she speaks (and while ELSA reads it) the parent's face steps aside for her words.
+  const speaking = !chat && (phase === 'listening' || phase === 'checking');
 
   return (
-    <ol aria-label={t.conversation.chatLabel} className="mt-3 flex flex-col gap-3">
+    <ol aria-label={t.conversation.chatLabel} className={cn('flex flex-col', chat ? 'mt-[14px] gap-[11px]' : 'mt-[15.5px] gap-[9.2px]')}>
       {shown.map((turn) => {
         const isCurrent = turn.id === items[items.length - 1]?.id;
         const past = run.replies.find((r) => r.turnId === turn.id);
-        const parent = <ParentBubble key={`${turn.id}-p`} character={moment.character} text={turn.parentLine} speechId={`chat:${turn.id}`} />;
+        const parent = (
+          <ParentBubble key={`${turn.id}-p`} character={moment.character} text={turn.parentLine} speechId={`chat:${turn.id}`} named={isCurrent} face={!speaking} />
+        );
         if (!isCurrent) return [parent, past ? <UserBubble key={`${turn.id}-r`} reply={baseline ? plain(past) : past} showCorrection={!baseline} /> : null];
         let mine: ReactNode = null;
         if (phase === 'listening' || phase === 'checking') {
           mine = <LiveBubble key={`${turn.id}-live`} text={caption} active={phase === 'listening'} />;
         } else if (phase === 'feedback' && reply) {
           // The verdict card sits right under her words.
-          mine = <UserBubble key={`${turn.id}-now`} reply={baseline ? plain(reply) : reply} showCorrection={false} onSayAgain={onSayAgain} />;
+          mine = <UserBubble key={`${turn.id}-now`} reply={baseline ? plain(reply) : reply} showCorrection={false} />;
         }
         return [parent, mine];
       })}
@@ -298,7 +328,7 @@ function Transcript({
 
 type Conversation = ReturnType<typeof useConversation>;
 
-function BigMic({ label, onClick, disabled, busy, tone = 'go', level = 0, children }: { label: string; onClick?: () => void; disabled?: boolean; busy?: boolean; tone?: 'go' | 'idle'; level?: number; children: ReactNode }) {
+function BigMic({ label, onClick, disabled, busy, tone = 'go', children }: { label: string; onClick?: () => void; disabled?: boolean; busy?: boolean; tone?: 'go' | 'idle'; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -307,22 +337,21 @@ function BigMic({ label, onClick, disabled, busy, tone = 'go', level = 0, childr
       aria-busy={busy}
       aria-label={label}
       className={cn(
-        'flex size-[72px] items-center justify-center rounded-full transition-[transform,box-shadow] duration-75 active:scale-95',
-        tone === 'go' ? 'bg-action text-on-action hover:bg-action-strong' : 'bg-line text-surface',
+        'flex size-[76px] items-center justify-center rounded-full transition-transform duration-75 active:scale-95',
+        tone === 'go' ? 'bg-action text-on-action hover:bg-action-strong' : 'bg-bar-off text-surface',
         busy && 'animate-pulse',
       )}
-      style={tone === 'go' && level > 0 ? { boxShadow: `0 0 0 ${Math.round(level * 12)}px rgb(0 62 242 / 0.16), 0 0 0 ${Math.round(level * 22)}px rgb(0 62 242 / 0.07)` } : undefined}
     >
       {children}
     </button>
   );
 }
 
-function Footer({ c, offline, micOff, fullAnswer }: { c: Conversation; offline: boolean; micOff: boolean; fullAnswer: boolean }) {
+const MIC = <MicIcon size={30} strokeWidth={2.3} />;
+
+function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; offline: boolean; micOff: boolean; fullAnswer: boolean; chat: boolean }) {
   const { phase } = c;
-  const level = c.levels.length ? c.levels.reduce((a, b) => a + b, 0) / c.levels.length : 0;
   const requesting = phase === 'requesting';
-  const who = c.moment?.character.name ?? '';
 
   let title: ReactNode = null;
   let sub: ReactNode = null;
@@ -330,52 +359,51 @@ function Footer({ c, offline, micOff, fullAnswer }: { c: Conversation; offline: 
   let extra: ReactNode = null;
 
   if (phase === 'feedback') {
-    main = (
-      <button
-        type="button"
-        onClick={() => {
-          if (c.typing) requestTypingFocus(); // the next line's reply box takes the cursor
-          c.goOn();
-        }}
-        disabled={c.advancing}
-        aria-busy={c.advancing}
-        className="flex h-[60px] items-center gap-2 rounded-full bg-action px-9 text-[19px] font-bold text-on-action hover:bg-action-strong disabled:opacity-60"
-      >
-        {t.conversation.continue}
-        <ChevronRightIcon size={20} />
-      </button>
+    return (
+      <footer className="shrink-0 border-t border-edge bg-surface pt-[56px] pb-[max(env(safe-area-inset-bottom),15px)]">
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              if (c.typing) requestTypingFocus(); // the next line's reply box takes the cursor
+              c.goOn();
+            }}
+            disabled={c.advancing}
+            aria-busy={c.advancing}
+            className="flex h-[55.4px] w-[164.6px] items-center justify-center gap-[10px] rounded-full bg-action pl-[2px] text-[18px] font-bold text-on-action hover:bg-action-strong disabled:opacity-60"
+          >
+            {t.conversation.continue}
+            <ChevronRightIcon size={19} strokeWidth={2.8} />
+          </button>
+        </div>
+      </footer>
     );
   } else if (phase === 'listening') {
-    title = (
-      <span className="inline-flex items-center gap-2 font-bold text-stop">
-        <span className="size-2.5 animate-pulse rounded-full bg-stop" aria-hidden="true" />
-        {t.conversation.recordingTitle} · <span className="font-semibold">{t.conversation.recordingSub}</span>
-      </span>
-    );
-    sub = t.conversation.recordingHelp;
+    title = t.conversation.speakPace;
+    sub = t.conversation.speakPaceSub;
     main = (
-      <BigMic label={t.conversation.stopRecording} onClick={() => void c.stopRecording()} level={level}>
-        <StopIcon size={26} />
+      <BigMic label={t.conversation.stopRecording} onClick={() => void c.stopRecording()}>
+        <span className="size-[24px] rounded-[5px] bg-surface" aria-hidden="true" />
       </BigMic>
     );
     extra = (
-      <Button variant="ghost" size="md" className="h-9 text-[15.5px]" onClick={c.startOver}>
-        <RetryIcon size={16} />
+      <button type="button" className="mt-[5px] mb-[4.6px] inline-flex h-[24px] items-center gap-[9px] rounded-full text-[16.4px] font-bold text-action hover:underline" onClick={c.startOver}>
+        <RetryIcon size={16} strokeWidth={2.6} />
         {t.conversation.startOver}
-      </Button>
+      </button>
     );
   } else if (phase === 'checking') {
     title = t.conversation.oneMoment;
     sub = t.conversation.readingYou;
     main = (
       <BigMic label={t.conversation.checking} disabled tone="idle">
-        <MicIcon size={30} />
+        {MIC}
       </BigMic>
     );
   } else if (offline) {
     main = (
       <BigMic label={t.conversation.startRecording} disabled tone="idle">
-        <MicIcon size={30} />
+        {MIC}
       </BigMic>
     );
   } else if (micOff && !c.typing) {
@@ -383,20 +411,21 @@ function Footer({ c, offline, micOff, fullAnswer }: { c: Conversation; offline: 
     sub = t.conversation.micOffFooter;
     main = (
       <BigMic label={t.conversation.startRecording} disabled tone="idle">
-        <MicIcon size={30} />
+        {MIC}
       </BigMic>
     );
   } else if (c.speakingParent) {
     title = t.conversation.listenFirst;
-    sub = t.conversation.listenFirstSub(who);
+    sub = t.conversation.listenFirstSub(c.moment ? lookFor(c.moment.character).kind === 'man' : false);
     main = (
       <BigMic label={t.conversation.startRecording} disabled tone="idle">
-        <MicIcon size={30} />
+        {MIC}
       </BigMic>
     );
   } else {
-    title = fullAnswer ? t.conversation.ownWordsFirst : t.conversation.tapToSpeak;
-    sub = requesting ? t.conversation.waitingForMic : phase === 'not-heard' ? t.conversation.nothingSaved : t.conversation.accentNote;
+    // With the chat open the conversation needs the room: just the mic.
+    title = chat && phase === 'turn' ? null : fullAnswer ? t.conversation.ownWordsFirst : t.conversation.tapToSpeak;
+    sub = (chat && phase === 'turn') || fullAnswer ? null : requesting ? t.conversation.waitingForMic : phase === 'not-heard' ? t.conversation.nothingSaved : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
     main = c.typing ? null : (
       <BigMic
         label={t.conversation.startRecording}
@@ -407,33 +436,45 @@ function Footer({ c, offline, micOff, fullAnswer }: { c: Conversation; offline: 
         disabled={requesting}
         busy={requesting}
       >
-        <MicIcon size={30} />
+        {MIC}
       </BigMic>
     );
     if (c.typing || c.micStatus === 'unsupported' || c.micStatus === 'error') {
       extra = (
-        <Button variant="ghost" size="md" className="h-9 text-[15.5px]" onClick={() => {
-          if (!c.typing) requestTypingFocus();
-          c.setTyping(!c.typing);
-        }}>
+        <Button
+          variant="ghost"
+          size="md"
+          className="h-9 text-[15.5px]"
+          onClick={() => {
+            if (!c.typing) requestTypingFocus();
+            c.setTyping(!c.typing);
+          }}
+        >
           {c.typing ? t.conversation.speakInstead : t.conversation.typeInstead}
         </Button>
       );
     }
   }
 
+  const said = title || sub || extra || c.actionError || c.micStatus === 'unsupported' || c.micStatus === 'error';
   return (
-    <footer className="shrink-0 border-t border-line bg-surface px-4 pt-3 pb-[max(env(safe-area-inset-bottom),14px)]">
-      {title && <p className="text-center text-[18px] leading-6 font-bold text-ink">{title}</p>}
-      {sub && <p className="mt-0.5 text-center text-[14.5px] leading-5 text-ink-2">{sub}</p>}
-      <MicMessage status={c.micStatus} />
-      {c.actionError && !isNetwork(c.actionError) && (
-        <p role="alert" className="mt-1 text-center text-[13.5px] font-semibold text-stop">
-          {c.actionError.message}
-        </p>
+    <footer className="shrink-0 bg-surface">
+      {said && (
+        <div className="px-4 pb-[5.9px] text-center">
+          {title && <p className="text-[17px] leading-6 font-bold text-ink">{title}</p>}
+          {sub && <p className="mt-[1.3px] text-[14px] leading-5 text-ink-2">{sub}</p>}
+          <MicMessage status={c.micStatus} />
+          {c.actionError && !isNetwork(c.actionError) && (
+            <p role="alert" className="mt-1 text-[13.5px] font-semibold text-stop">
+              {c.actionError.message}
+            </p>
+          )}
+          {extra && <div className="flex justify-center">{extra}</div>}
+        </div>
       )}
-      {extra && <div className="flex justify-center">{extra}</div>}
-      {main && <div className={cn('flex justify-center', title || sub || extra ? 'mt-3' : 'mt-0.5')}>{main}</div>}
+      {main && (
+        <div className="flex justify-center border-t border-edge pt-[11.6px] pb-[max(env(safe-area-inset-bottom),14.8px)]">{main}</div>
+      )}
     </footer>
   );
 }

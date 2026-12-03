@@ -232,7 +232,7 @@ export function useConversation(momentId: MomentId) {
     speakingParent,
     levels: capture.levels,
     /** What Gemini heard so far (realtime mode). */
-    caption: mode === 'live' ? live.caption : '',
+    caption: mode === 'live' ? live.caption : recorder.caption,
     micStatus,
     isLoading: moment.isPending || startRun.isPending || (!run && !startRun.isError),
     error: moment.error ?? startRun.error ?? null,

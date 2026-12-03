@@ -42,13 +42,9 @@ describe('Your Group', () => {
     expect(await screen.findByRole('heading', { name: 'Practise together' })).toBeInTheDocument();
   });
 
-  it('shows the group on Home and Me', async () => {
+  it('shows the group on Me', async () => {
     const api = testApi();
     api.seedDemoGroup();
-    const { unmount } = renderRoute('/', api);
-    expect(await screen.findByRole('link', { name: /Sunflower Room/ })).toHaveAttribute('href', '/group');
-    expect(screen.getByRole('link', { name: /^\d+ snowflakes this week$/ })).toHaveAttribute('href', '/me');
-    unmount();
     renderRoute('/me', api);
     expect(await screen.findByRole('link', { name: /Your group\s*Sunflower Room · 4 of 5 teachers/ })).toHaveAttribute('href', '/group');
     expect(screen.getByText('Snowflakes').closest('div')).toHaveTextContent(/this week/);

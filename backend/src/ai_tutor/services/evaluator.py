@@ -28,6 +28,8 @@ class LineContext:
     model_reply: str
     demo_reply: str = ""
     known_fixes: list[dict[str, str]] = field(default_factory=list)
+    # The line's own praise for a reply with no slips (scripted feedback only).
+    praise: str = ""
 
 
 # What kind of slip a fix is about (shown as a small badge on the correction card).
@@ -76,6 +78,8 @@ class Evaluation(BaseModel):
     # with every slip fixed when there is more than one
     more_fixes: list[Slip] = []
     corrected: str | None = None
+    # Optional: how a fluent speaker might say the changed sentence, when that is clearly nicer
+    natural: str | None = None
     # Private signals for the hidden assessment (PRD §09) — never shown as scores
     fillers: int | None = None  # ums, uhs, "like" used as a filler
     answered: bool | None = None  # listening: did the reply answer what the parent said?
@@ -200,6 +204,8 @@ examiner. The teacher is role-playing a short conversation with a parent and has
    Report each mistake once; never report style preferences or the Indian English in rule 3.
    If there are two or more mistakes, set corrected to her whole reply with every mistake fixed
    (her words, smallest changes); otherwise corrected=null.
+   natural (optional): if a fluent speaker would put the first fixed sentence a little more
+   naturally, give that short phrase (e.g. "...she will settle in quickly."); otherwise null.
    Give one positive about how she answered (e.g. "You answered her question clearly").
    If she used Hindi or another language, fix.better is her sentence in simple English and the tip is
    "Here is how to say it in English." Never tell her off.
@@ -299,7 +305,7 @@ _AGREEMENT = re.compile(rf"\b(she|he|it)\s+({'|'.join(_THIRD_PERSON)})\b", re.IG
 
 _FILLER = re.compile(r"\b(um+|uh+|er+|hmm+|aa+h?)\b", re.IGNORECASE)
 RULE_TIPS = {
-    "will": "Use “will” for promises about later: “I will call you.”",
+    "will": "Use “will” for something that happens later.",
     "agreement": "With he, she or it, add -s: “She likes”, “He has”.",
     "default": "Keep your sentence, change only the word that is wrong.",
 }
@@ -319,6 +325,8 @@ class RuleBasedEvaluator:
             return Evaluation(heard=False, transcript=transcript, positives=[], fix=None)
         signals = {"fillers": fillers, "answered": True, "polite": True, "intelligible": True}
         slips: list[Slip] = []
+        natural: str | None = None
+        praise: str | None = None
         for k in ctx.known_fixes:
             if re.search(k["pattern"], transcript, re.IGNORECASE):
                 will = re.search(r"\bwill\b", k["better"], re.IGNORECASE) is not None
@@ -326,10 +334,12 @@ class RuleBasedEvaluator:
                     Slip(
                         wrong=k["wrong"],
                         better=k["better"],
-                        tip=RULE_TIPS["will"] if will else RULE_TIPS["default"],
-                        category="tense" if will else "grammar",
+                        tip=k.get("tip") or (RULE_TIPS["will"] if will else RULE_TIPS["default"]),
+                        category=k.get("category") or ("tense" if will else "grammar"),
                     )
                 )
+                natural = natural or k.get("natural")
+                praise = praise or k.get("praise")
         for m in _AGREEMENT.finditer(transcript):
             fixed = f"{m.group(1)} {_THIRD_PERSON[m.group(2).lower()]}"
             sentence = _sentence_at(transcript, m.start())
@@ -345,19 +355,20 @@ class RuleBasedEvaluator:
                 Evaluation(
                     heard=True,
                     transcript=transcript,
-                    positives=[f"You answered {ctx.possessive} question clearly"],
+                    positives=[praise or f"You answered {ctx.possessive} question clearly"],
                     fix=GrammarFix(wrong=first.wrong, better=first.better),
                     tip=first.tip,
                     category=first.category,
                     more_fixes=slips[1:],
                     corrected=corrected if len(slips) > 1 else None,
+                    natural=natural if len(slips) == 1 else None,
                     **signals,
                 )
             )
         return Evaluation(
             heard=True,
             transcript=transcript,
-            positives=["You sounded warm and kind", "No grammar mistakes. Well said!"],
+            positives=[ctx.praise] if ctx.praise else ["You sounded warm and kind", "No grammar mistakes. Well said!"],
             fix=None,
             **signals,
         )

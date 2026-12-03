@@ -132,7 +132,7 @@ export function BottomSheet({ open, title, children, onClose }: { open: boolean;
     >
       <div className="px-6 pt-3 pb-[max(env(safe-area-inset-bottom),24px)] text-center">
         <span className="mx-auto block h-1.5 w-12 rounded-full bg-line" aria-hidden="true" />
-        <h2 id={titleId} className="mt-5 text-[22px] font-bold">
+        <h2 id={titleId} className="mt-[23.1px] text-[22px] font-bold">
           {title}
         </h2>
         {children}

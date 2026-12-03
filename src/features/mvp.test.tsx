@@ -4,24 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '@/api/mock/mockApi';
 import { memoryStore, renderRoute, testApi } from '@/test/utils';
 
-describe('Welcome (day 0)', () => {
-  it('consent → hardest moment → first chat', async () => {
+describe('Meet ELSA (day 0)', () => {
+  it('shows once, then starts on Home', async () => {
     const user = userEvent.setup();
     const api = createMockApi({ storage: memoryStore(), latencyMs: 0 });
     const { router } = renderRoute('/welcome', api);
-    expect(await screen.findByText('Only you see your practice')).toBeInTheDocument();
-    const next = screen.getByRole('button', { name: 'Continue' });
-    expect(next).toBeDisabled();
-    expect(screen.getByText(/never recorded or stored/)).toBeInTheDocument();
-    await user.click(screen.getByRole('checkbox', { name: /I understand how ELSA works/ }));
-    await user.click(next);
-
-    await user.click(await screen.findByRole('radio', { name: /Worried or Upset Parent/ }));
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByRole('heading', { name: 'Let’s say hello' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Start the chat' })).toHaveAttribute('href', '/moments/hello-elsa');
-    expect((await api.getPreferences()).hardestMomentId).toBe('upset-parent');
-    expect(router.state.location.pathname).toBe('/welcome');
+    expect(await screen.findByRole('heading', { name: 'Hi, I’m ELSA' })).toBeInTheDocument();
+    expect(screen.getByText('Your AI practice partner')).toBeInTheDocument();
+    expect(screen.getByText('You’ll see this screen only once.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Let’s start' }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect((await api.getHome()).consented).toBe(true);
   });
 });
 

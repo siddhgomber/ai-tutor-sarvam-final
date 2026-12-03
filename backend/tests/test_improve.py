@@ -54,10 +54,10 @@ def test_say_it_again_highlights_the_fix_and_the_summary_lists_it(learner: TestC
     first = _reply(learner, first_turn, "Don't worry, she settle quickly.")
     assert first["improved"] == [] and first["feedback"]["fix"]
     again = _reply(learner, first_turn, "Don't worry, she will settle in quickly.")
-    assert again["attempt"] == 2 and again["improved"] == ["will", "in"] and again["feedback"]["fix"] is None
+    assert again["attempt"] == 2 and again["improved"] == ["will"] and again["feedback"]["fix"] is None
     # The run keeps it (e.g. after a reload).
     run = learner.get("/api/tutor/moments/morning-greeting/run").json()
-    assert run["replies"][0]["improved"] == ["will", "in"]
+    assert run["replies"][0]["improved"] == ["will"]
 
     run = learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
     _finish(learner, run)
@@ -69,7 +69,7 @@ def test_say_it_again_highlights_the_fix_and_the_summary_lists_it(learner: TestC
             "before": "Don't worry, she settle quickly.",
             "beforeWrongs": ["settle"],
             "after": "Don't worry, she will settle in quickly.",
-            "words": ["will", "in"],
+            "words": ["will"],
         }
     ]
 
@@ -87,7 +87,7 @@ def test_summary_shows_lines_better_than_last_time(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
     _finish(learner, run)
     improved = learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"]
-    assert [(i["when"], i["words"], i["beforeWrongs"]) for i in improved] == [("last_time", ["will", "in"], ["settle"])]
+    assert [(i["when"], i["words"], i["beforeWrongs"]) for i in improved] == [("last_time", ["will"], ["settle"])]
 
     # The Progress screen counts it as a line she fixed.
     assert learner.get("/api/tutor/progress").json()["trends"]["linesFixed"] == 1

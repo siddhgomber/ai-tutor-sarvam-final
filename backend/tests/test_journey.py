@@ -11,11 +11,7 @@ def reply(c: TestClient, moment: str, turn: str, text: str | None = None, audio:
     return c.post(f"/api/tutor/moments/{moment}/replies", data=data, files=files, headers=CSRF)
 
 
-MG_FIXES = [
-    "She will settle in quickly.",
-    "Sure. Just to confirm: five ml of the cough syrup at eleven o’clock?",
-    "A short, happy goodbye works best.",
-]
+MG_FIXES = ["Don’t worry, she will settle quickly.", "Yes, you can stay a few minutes."]
 
 
 def test_progress_starts_with_week_one_and_anytime_open(learner: TestClient) -> None:
@@ -24,7 +20,7 @@ def test_progress_starts_with_week_one_and_anytime_open(learner: TestClient) -> 
     status = {m["id"]: (m["kind"], m["week"], m["status"]) for m in body["moments"]}
     assert status == {
         "morning-greeting": ("programme", 1, "available"),
-        "pickup-update": ("programme", 1, "available"),
+        "pickup-update": ("programme", 1, "locked"),
         "parent-meeting": ("programme", 2, "locked"),
         "upset-parent": ("programme", 3, "locked"),
         "admission-tour": ("programme", 3, "locked"),
@@ -61,11 +57,12 @@ def test_consent_comes_first(client: TestClient) -> None:
 
 def test_turns_resume_conflicts_and_retries(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
-    assert run["turnIds"] == ["mg-1", "mg-med", "mg-2", "mg-3", "mg-4", "mg-5"] and run["kind"] == "full"
+    assert run["turnIds"] == ["mg-1", "mg-2", "mg-3", "mg-4", "mg-5"] and run["kind"] == "full"
     assert learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).status_code == 409
     assert reply(learner, "morning-greeting", "mg-2", "Hello there").status_code == 409
     first = reply(learner, "morning-greeting", "mg-1", "Good morning. Don’t worry, she settle quickly.").json()
-    assert first["feedback"]["fix"] == {"wrong": "settle", "better": "She will settle in quickly."}
+    assert first["feedback"]["fix"] == {"wrong": "settle", "better": "Don’t worry, she will settle quickly."}
+    assert first["feedback"]["natural"] == "…she will settle in quickly."
     assert first["feedback"]["tip"]  # one grammar micro-lesson with the fix
     again = reply(learner, "morning-greeting", "mg-1", "Don’t worry, she will settle in quickly.").json()
     assert again["attempt"] == 2 and again["feedback"]["fix"] is None and again["feedback"]["tip"] is None
@@ -85,6 +82,7 @@ def test_not_heard_is_not_stored(learner: TestClient) -> None:
         "category": None,
         "moreFixes": [],
         "corrected": None,
+        "natural": None,
     }
     assert learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).status_code == 409
 
@@ -106,21 +104,22 @@ def test_typing_fallback(learner: TestClient) -> None:
 def test_completion_unlocks_and_summarises(learner: TestClient) -> None:
     play_through(learner, "morning-greeting")
     summary = learner.get("/api/tutor/moments/morning-greeting/summary").json()
-    # Pick-up is in the same week, so it was already open: nothing new to announce.
-    assert summary["firstCompletion"] is True and summary["unlocked"] is None
+    # Moments open in order: finishing this one opens Pick-up.
+    assert summary["firstCompletion"] is True
+    assert summary["unlocked"] == {"id": "pickup-update", "title": "Pick-up Update"}
     assert summary["nextMomentId"] == "pickup-update"
     assert [p["fix"]["better"] for p in summary["practise"]] == MG_FIXES
     assert all(p["category"] for p in summary["practise"])  # every fix says what kind of slip it was
     assert all(p["tip"] for p in summary["practise"])
     # "3 of 6 responses correct · first attempt", and what went well (her first positives, no repeats).
-    assert (summary["attempt"], summary["correct"], summary["total"], summary["previousCorrect"]) == (1, 3, 6, None)
+    assert (summary["attempt"], summary["correct"], summary["total"], summary["previousCorrect"]) == (1, 3, 5, None)
     assert 1 <= len(summary["wentWell"]) <= 2 and len(set(summary["wentWell"])) == len(summary["wentWell"])
     progress = {m["id"]: m for m in learner.get("/api/tutor/progress").json()["moments"]}
     assert progress["morning-greeting"]["status"] == "done"
-    assert progress["morning-greeting"]["firstTry"] == [False, False, True, False, True, True]
+    assert progress["morning-greeting"]["firstTry"] == [False, True, False, True, True]
     assert progress["parent-meeting"]["status"] == "locked"
 
-    play_through(learner, "pickup-update")  # finishing week 1 opens week 2 early
+    play_through(learner, "pickup-update")  # and finishing Pick-up opens the Parent Meeting
     unlocked = learner.get("/api/tutor/moments/pickup-update/summary").json()["unlocked"]
     assert unlocked == {"id": "parent-meeting", "title": "Parent Meeting"}
 
@@ -130,16 +129,15 @@ def test_completion_unlocks_and_summarises(learner: TestClient) -> None:
         "morning-greeting",
         {
             0: "Don’t worry, she will settle in quickly.",
-            1: "Sure. Just to confirm: five ml at eleven?",
-            3: "Yes, a short, happy goodbye works best.",
+            2: "Yes, you can stay a few minutes. A short, happy goodbye works best.",
         },
     )
     again = learner.get("/api/tutor/moments/morning-greeting/summary").json()
-    assert again["firstCompletion"] is False and again["unlocked"] is None and again["previousPractiseCount"] == 3
+    assert again["firstCompletion"] is False and again["unlocked"] is None and again["previousPractiseCount"] == 2
     assert again["practise"] == []
-    assert (again["attempt"], again["correct"], again["previousCorrect"]) == (2, 6, 3)
+    assert (again["attempt"], again["correct"], again["previousCorrect"]) == (2, 5, 3)
     m = {x["id"]: x for x in learner.get("/api/tutor/progress").json()["moments"]}["morning-greeting"]
-    assert m["timesPractised"] == 2 and m["latest"] == [True] * 6
+    assert m["timesPractised"] == 2 and m["latest"] == [True] * 5
 
     # All lines right first time → the hidden level rises: the next run brings surprise follow-ups.
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
@@ -214,3 +212,21 @@ def test_evaluator_failure_is_502_and_nothing_saved(tmp_path) -> None:  # type: 
         r = reply(c, "morning-greeting", "mg-1", audio=True)
         assert r.status_code == 502 and "try again" in r.json()["detail"]
         assert c.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).status_code == 409
+
+
+def test_scripted_praise_starters_and_call_tip(learner: TestClient) -> None:
+    moment = learner.get("/api/tutor/moments/morning-greeting").json()
+    # A full-answer hint can carry its own starter chips ("You could start with").
+    assert moment["turns"][0]["hint"]["starters"] == ["Good morning! Don’t worry…", "She will…", "We will start with…"]
+    meeting = learner.get("/api/tutor/moments/parent-meeting").json()
+    assert meeting["lesson"]["callTip"] == "Strengths first, then one thing to work on at home."
+
+    learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+    slip = reply(learner, "morning-greeting", "mg-1", "Good morning. Don’t worry, she settle quickly.").json()
+    assert slip["feedback"]["positives"] == ["You answered her worry clearly"]
+    reply(learner, "morning-greeting", "mg-1", "Don’t worry, she will settle in quickly.")
+    learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF)
+    said = "That is normal in the first week. It gets better every day."
+    clean = reply(learner, "morning-greeting", "mg-2", said).json()
+    assert clean["feedback"]["fix"] is None
+    assert clean["feedback"]["positives"] == ["You answered her worry and said what happens next"]

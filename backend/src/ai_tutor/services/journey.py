@@ -161,14 +161,13 @@ class Journey:
         return any(r.completed and r.kind == "full" for r in runs)
 
     async def unlocked(self, m: Moment, runs_by_moment: dict[str, list[Run]] | None = None) -> bool:
-        """Anytime moments and the first chat are always open; programme weeks open as her practice days
-        reach them — or as soon as she has finished every earlier week. Her hardest moment is open."""
+        """Anytime moments and the first chat are always open. Programme moments open in order: each one
+        once she has finished the one before it ("Finish Morning Greeting to open"). Her hardest moment,
+        if she named one, is open from the start."""
         if m.kind != "programme" or m.id == self.learner.hardest_moment_id:
             return True
         runs_by_moment = runs_by_moment if runs_by_moment is not None else await self.all_runs()
-        if (m.week or 1) <= (await self.state(runs_by_moment)).week:
-            return True
-        earlier = [x for x in await self.moments() if x.kind == "programme" and (x.week or 1) < (m.week or 1)]
+        earlier = [x for x in await self.moments() if x.kind == "programme" and x.position < m.position]
         return all(self.completed(runs_by_moment.get(x.id, [])) for x in earlier)
 
     @staticmethod
@@ -460,6 +459,7 @@ class Journey:
             model_reply=model_reply or "",
             demo_reply=turn.demo_reply,
             known_fixes=turn.known_fixes,
+            praise=turn.praise or "",
         )
 
     async def reply(
@@ -504,6 +504,7 @@ class Journey:
                 category=category,
                 more_fixes=result.more_fixes if result.fix else [],
                 corrected=result.corrected if result.fix else None,
+                natural=(result.natural or None) if result.fix and not result.more_fixes else None,
             ),
             typed=typed,
         )

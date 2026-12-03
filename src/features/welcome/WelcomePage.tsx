@@ -1,171 +1,120 @@
-import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { t } from '@/i18n';
-import { cn } from '@/lib/cn';
-import { useHome, useOnboard, useProgress } from '@/hooks/queries';
+import { useHome, useOnboard } from '@/hooks/queries';
 import { exitTutor } from '@/hooks/useBack';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { Screen, ScreenFooter } from '@/components/layout/Screen';
+import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
-import { Button, ButtonLink } from '@/components/ui/Button';
-import { HeroCard } from '@/components/ui/Card';
-import { CheckIcon, LockIcon } from '@/components/ui/Icons';
-import { MomentGlyph } from '@/features/journey/MomentGlyph';
-import { Face } from '@/features/conversation/Portrait';
-
-const ELSA = { name: 'ELSA', role: 'Coach', initials: 'EL', posterUrl: null };
+import { Button } from '@/components/ui/Button';
+import { ChevronLeftIcon, LockIcon, MicIcon, StarIcon } from '@/components/ui/Icons';
 
 /**
- * Day 0 (PRD §05): plain consent (FR-2) — her voice is never recorded, only transcripts are kept —, her hardest moment
- * (FR-5), then the friendly first chat that is never scored (FR-4).
+ * "Meet ELSA", shown once (S01b): who ELSA is, what a practice looks like, and the three promises.
+ * "Let’s start" records that she has read how ELSA works (FR-2) and opens her moments.
  */
 export default function WelcomePage() {
   const home = useHome();
-  const [step, setStep] = useState<1 | 2 | 3 | null>(null);
+  const onboard = useOnboard();
+  const navigate = useNavigate();
 
-  if (home.isPending) {
+  if (home.isPending || home.error) {
     return (
       <Screen>
         <AppHeader title={t.journey.title} onBack={exitTutor} />
-        <LoadingBlock />
+        {home.error ? <ErrorBlock error={home.error} onRetry={() => void home.refetch()} /> : <LoadingBlock />}
       </Screen>
     );
   }
-  if (home.error) {
-    return (
-      <Screen>
-        <AppHeader title={t.journey.title} onBack={exitTutor} />
-        <ErrorBlock error={home.error} onRetry={() => void home.refetch()} />
-      </Screen>
-    );
-  }
-  const current = step ?? (home.data.consented ? 3 : 1);
-  if (home.data.consented && home.data.baselineDone && step === null) return <Navigate to="/" replace />;
+  if (home.data.consented) return <Navigate to="/" replace />;
+
+  const start = () => onboard.mutate({ consent: true, hardestMomentId: null }, { onSuccess: () => void navigate('/', { replace: true, viewTransition: true }) });
 
   return (
-    <Screen>
-      <AppHeader title={t.welcome.title} onBack={current === 2 ? () => setStep(1) : exitTutor} />
-      <p className="px-5 pt-3 text-[13px] font-bold text-ink-2" aria-live="polite">
-        {t.welcome.step(current, 3)}
-      </p>
-      {current === 1 && <Consent firstName={home.data.learner.firstName} onNext={() => setStep(2)} />}
-      {current === 2 && <Hardest onDone={() => setStep(3)} />}
-      {current === 3 && <Baseline />}
+    <Screen className="min-h-dvh bg-[linear-gradient(180deg,#e8f2ff_0%,#f4f8ff_45%,#ffffff_85%)]">
+      <div className="pt-[env(safe-area-inset-top)] pl-2">
+        <button
+          type="button"
+          onClick={exitTutor}
+          aria-label={t.common.back}
+          className="mt-[7px] inline-flex size-10 items-center justify-center rounded-full text-ink hover:bg-black/5"
+        >
+          <ChevronLeftIcon size={25} strokeWidth={2.2} />
+        </button>
+      </div>
+      <main className="flex flex-1 flex-col px-[22.3px]">
+        <div className="flex flex-col items-center text-center">
+          <ElsaMark />
+          <h1 className="mt-[21.4px] text-[30.7px] leading-[36px] font-extrabold text-ink-strong">{t.meet.title}</h1>
+          <p className="mt-[3.4px] text-[16px] leading-[20px] font-extrabold text-action">{t.meet.subtitle}</p>
+          <p className="mt-[6.5px] text-[10.7px] leading-[14px] font-semibold tracking-[0.15em] text-muted uppercase">{t.meet.kicker}</p>
+        </div>
+
+        <figure aria-label={t.meet.previewLabel} className="mt-[15.7px] rounded-[18px] border border-edge bg-surface px-[14.3px] pt-[14.8px] pb-[13.8px] shadow-[0_4px_12px_rgb(30_45_80/0.08)]">
+          <p className="text-[11.2px] leading-[16px] font-semibold text-muted">{t.meet.parentLabel}</p>
+          <p className="mt-[0.5px] w-fit rounded-[11px] border border-aqua-line bg-[#e7fbfa] px-3 py-[8px] text-[14px] leading-[20px] font-bold">{t.meet.parentLine}</p>
+          <p className="mt-[9px] text-right text-[11.2px] leading-[16px] font-semibold text-muted">{t.meet.youLabel}</p>
+          <p className="mt-[0.5px] ml-auto w-fit rounded-[11px] bg-me px-[11.2px] py-[8px] text-[14px] leading-[20px] font-bold">{t.meet.youLine}</p>
+          <p className="mt-[10.7px] flex items-start gap-[10.7px] rounded-[11px] bg-peach pt-[9px] pb-[9.1px] pr-3 pl-[13.5px] text-[14px] leading-[19px] font-bold text-peach-ink">
+            <ElsaMark size={17} className="mt-[1px] shrink-0" />
+            <span>
+              {t.meet.tryBefore}
+              <span className="text-ok">{t.meet.tryWord}</span>
+              {t.meet.tryAfter}
+            </span>
+          </p>
+        </figure>
+
+        <ul className="mt-[14.3px] -mr-[4px] space-y-[10.9px]">
+          {t.meet.points.map((p, i) => (
+            <li key={p.lead} className="flex items-center gap-[12.8px]">
+              <span
+                className={[
+                  'flex size-[35px] shrink-0 items-center justify-center rounded-[10px]',
+                  i === 0 ? 'bg-action-wash-2 text-action' : i === 1 ? 'bg-peach text-[#e58a00]' : 'bg-ok-wash text-ok',
+                ].join(' ')}
+                aria-hidden="true"
+              >
+                {i === 0 ? <MicIcon size={18} /> : i === 1 ? <StarIcon size={18} /> : <LockIcon size={18} />}
+              </span>
+              <p className="pt-[1px] text-[14.85px] leading-[20.35px] text-ink-soft">
+                <b className="font-bold text-ink-strong">{p.lead}</b> {p.body}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </main>
+      <footer className="sticky bottom-0 mt-4 border-t border-edge bg-surface px-5 pt-[11.8px] pb-[max(env(safe-area-inset-bottom),14.8px)]">
+        <Button block className="h-[52.3px] text-[18px]" onClick={start} disabled={onboard.isPending} aria-busy={onboard.isPending}>
+          {t.meet.start}
+        </Button>
+        <p className="mt-[8.6px] text-center text-[12.5px] leading-[16px] text-muted">{t.meet.once}</p>
+        {onboard.error && (
+          <p role="alert" className="mt-1 text-center text-[13px] font-semibold text-stop">
+            {onboard.error.message}
+          </p>
+        )}
+      </footer>
     </Screen>
   );
 }
 
-function Consent({ firstName, onNext }: { firstName: string; onNext: () => void }) {
-  const [agreed, setAgreed] = useState(false);
-  return (
-    <>
-      <main className="flex flex-1 flex-col px-5 pt-2 pb-6">
-        <HeroCard className="px-5 pt-4 pb-5">
-          <h2 className="text-[21px] leading-7 font-bold">{t.welcome.hello(firstName)}</h2>
-          <p className="mt-1 text-[15px] leading-6 text-ink-2">{t.welcome.intro}</p>
-        </HeroCard>
-        <ul className="mt-4 space-y-3">
-          {t.welcome.promises.map((p, i) => (
-            <li key={p.title} className="flex gap-3 rounded-card border border-line px-4 py-3">
-              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-sky text-action" aria-hidden="true">
-                {i === 0 ? <LockIcon size={16} /> : <CheckIcon size={16} />}
-              </span>
-              <div>
-                <h3 className="text-[16px] font-bold">{p.title}</h3>
-                <p className="text-[14px] leading-5 text-ink-2">{p.body}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-4 text-[14px] leading-5 text-ink-2">{t.welcome.voiceNote}</p>
-        <label className="mt-4 flex cursor-pointer items-start gap-3 text-[15px] leading-6 font-semibold">
-          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1 size-5 shrink-0 accent-[var(--color-action)]" />
-          {t.welcome.consentLabel}
-        </label>
-      </main>
-      <ScreenFooter className="border-t border-line">
-        <Button block disabled={!agreed} onClick={onNext}>
-          {t.common.continue}
-        </Button>
-      </ScreenFooter>
-    </>
-  );
-}
+const WAVE: Array<[number, number]> = [
+  [18, 10],
+  [26.5, 24],
+  [35, 16],
+  [43.4, 30],
+  [52.2, 10],
+];
 
-function Hardest({ onDone }: { onDone: () => void }) {
-  const progress = useProgress();
-  const onboard = useOnboard();
-  const [choice, setChoice] = useState<string | null>(null);
-  const programme = (progress.data?.moments ?? []).filter((m) => m.kind === 'programme').sort((a, b) => a.order - b.order);
-  const submit = (hardest: string | null) =>
-    onboard.mutate({ consent: true, hardestMomentId: hardest }, { onSuccess: onDone });
-
+/** ELSA's mark: an orange speech bubble with a voice wave. */
+function ElsaMark({ size = 64, className = 'mt-[15px]' }: { size?: number; className?: string }) {
   return (
-    <>
-      <main className="flex flex-1 flex-col px-5 pt-2 pb-6">
-        <fieldset>
-          <legend className="text-[21px] leading-7 font-bold">{t.welcome.hardestTitle}</legend>
-          <p className="mt-1 text-[15px] text-ink-2">{t.welcome.hardestBody}</p>
-          {progress.isPending ? (
-            <LoadingBlock />
-          ) : (
-            <div className="mt-4 space-y-3">
-              {programme.map((m) => (
-                <label
-                  key={m.id}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-3 rounded-card border-2 px-4 py-3.5 text-[16px] font-bold',
-                    choice === m.id ? 'border-action bg-sky/40' : 'border-line',
-                  )}
-                >
-                  <input type="radio" name="hardest" value={m.id} checked={choice === m.id} onChange={() => setChoice(m.id)} className="size-5 accent-[var(--color-action)]" />
-                  <MomentGlyph icon={m.icon} size={34} />
-                  {m.title}
-                </label>
-              ))}
-            </div>
-          )}
-        </fieldset>
-        {onboard.error && (
-          <p role="alert" className="mt-3 text-[14px] font-semibold text-stop">
-            {onboard.error.message}
-          </p>
-        )}
-      </main>
-      <ScreenFooter className="flex flex-col gap-2 border-t border-line">
-        <Button block disabled={!choice || onboard.isPending} aria-busy={onboard.isPending} onClick={() => submit(choice)}>
-          {t.common.continue}
-        </Button>
-        <Button variant="ghost" size="md" disabled={onboard.isPending} onClick={() => submit(null)}>
-          {t.welcome.notSure}
-        </Button>
-      </ScreenFooter>
-    </>
-  );
-}
-
-function Baseline() {
-  const navigate = useNavigate();
-  return (
-    <>
-      <main className="flex flex-1 flex-col px-5 pt-2 pb-6">
-        <HeroCard className="flex flex-col items-center px-6 pt-7 pb-8 text-center">
-          <span className="relative block size-24" aria-hidden="true">
-            <Face character={ELSA} className="size-24 animate-pop overflow-hidden rounded-full border-4 border-surface shadow-card" />
-            <span className="absolute -right-1 -bottom-1 flex size-9 items-center justify-center rounded-full bg-surface text-[20px] shadow-soft">👋</span>
-          </span>
-          <h2 className="mt-4 text-[21px] font-bold">{t.welcome.baselineTitle}</h2>
-          <p className="mt-2 text-[15px] leading-6 text-ink-2">{t.welcome.baselineBody}</p>
-        </HeroCard>
-      </main>
-      <ScreenFooter className="flex flex-col gap-2 border-t border-line">
-        <ButtonLink to="/moments/hello-elsa" replace block>
-          {t.welcome.startChat}
-        </ButtonLink>
-        <Button variant="ghost" size="md" onClick={() => void navigate('/', { replace: true , viewTransition: true })}>
-          {t.welcome.skipChat}
-        </Button>
-      </ScreenFooter>
-    </>
+    <svg width={size} height={(size * 62) / 64} viewBox="0 0 64 62" aria-hidden="true" focusable="false" className={className}>
+      <ellipse cx="31.9" cy="27" rx="31.6" ry="27" fill="#ff9503" />
+      <path d="M10.3 44 L8.6 61 Q8.8 62.2 10.2 61.4 L25.5 53 Z" fill="#ff9503" />
+      {WAVE.map(([x, h]) => (
+        <rect key={x} x={x - 2.3} y={28 - h / 2} width="4.6" height={h} rx="2.3" fill="#fff" />
+      ))}
+    </svg>
   );
 }

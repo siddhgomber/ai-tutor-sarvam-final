@@ -4,7 +4,7 @@ import { useMoment, useRun } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
 import { useLocationState } from '@/hooks/useLocationState';
 import { AppHeader } from '@/components/layout/AppHeader';
-import { Screen, ScreenFooter } from '@/components/layout/Screen';
+import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
 import { ParentBubble, UserBubble } from '@/features/conversation/ChatBubbles';
@@ -34,29 +34,27 @@ export default function ChatPage() {
       ) : error || !moment.data ? (
         <ErrorBlock error={error} onRetry={() => void Promise.all([moment.refetch(), run.refetch()])} />
       ) : (
-        <>
-          <main className="flex-1 px-5 pt-4 pb-6">
-            <h2 className="text-[22px] leading-7 font-bold">{t.chat.title(moment.data.character.name)}</h2>
-            {replies.length > 0 && <p className="mt-0.5 text-[15.5px] text-ink-2">{t.chat.stats(replies.length, replies.length - fixes, fixes)}</p>}
-            <p className="mt-4 rounded-card bg-mist px-4 py-3 text-[15px] leading-[22px] text-ink-2">
-              <b className="font-bold text-ink">{t.chat.scene}</b> {moment.data.scene}
-            </p>
-            <ol className="mt-4 flex flex-col gap-3">
-              {turns.map((turn) => {
-                const reply = run.data?.replies.find((r) => r.turnId === turn.id);
-                return [
-                  <ParentBubble key={`${turn.id}-p`} character={moment.data.character} text={turn.parentLine} speechId={`final:${turn.id}`} />,
-                  reply ? <UserBubble key={`${turn.id}-r`} reply={reply} defaultOpen={reply.turnId === firstFix} /> : null,
-                ];
-              })}
-            </ol>
-          </main>
-          <ScreenFooter className="border-t border-line">
-            <ButtonLink to={`/moments/${momentId}/summary`} state={justFinished ? { justFinished: true } : undefined} replace={justFinished} block>
+        <main className="flex-1 px-[15.4px] pt-[13.8px] pb-[25.4px]">
+          <h2 className="text-[18.6px] leading-7 font-extrabold">{t.chat.title(moment.data.character.name)}</h2>
+          {replies.length > 0 && <p className="-mt-[1.3px] text-[14px] leading-5 text-ink-2">{t.chat.stats(replies.length, replies.length - fixes, fixes)}</p>}
+          <p className="mt-[12.9px] rounded-[14px] bg-panel px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
+            <b className="font-bold text-ink">{t.chat.scene}</b> {moment.data.scene}
+          </p>
+          <ol className="mt-[10.9px] flex flex-col gap-[10.2px]">
+            {turns.map((turn, i) => {
+              const reply = run.data?.replies.find((r) => r.turnId === turn.id);
+              return [
+                <ParentBubble key={`${turn.id}-p`} character={moment.data.character} text={turn.parentLine} speechId={`final:${turn.id}`} named={i === 0} />,
+                reply ? <UserBubble key={`${turn.id}-r`} reply={reply} defaultOpen={reply.turnId === firstFix} review /> : null,
+              ];
+            })}
+          </ol>
+          <div className="mt-[19px] -mx-[15.4px] border-t border-edge px-[15.4px] pt-[13.8px]">
+            <ButtonLink to={`/moments/${momentId}/summary`} state={justFinished ? { justFinished: true } : undefined} replace={justFinished} block className="h-[52.3px] text-[16px]">
               {t.chat.seeSummary}
             </ButtonLink>
-          </ScreenFooter>
-        </>
+          </div>
+        </main>
       )}
     </Screen>
   );

@@ -25,20 +25,17 @@ describe('Home', () => {
     expect(rows[0]).toHaveAttribute('aria-current', 'step');
     expect(rows[0]).toHaveTextContent(/\d+ responses/);
     expect(within(list).getByRole('link', { name: 'Start Morning Greeting at Drop-off' })).toHaveAttribute('href', '/moments/morning-greeting/learn');
-    // Open ones lead to their Learn step; locked ones say what opens them and aren't links.
-    expect(within(list).getByRole('link', { name: /^Pick-up Update, open\. \d+ responses$/ })).toHaveAttribute('href', '/moments/pickup-update/learn');
-    expect(rows[2]).toHaveTextContent('Finish Pick-up Update to open');
-    expect(within(rows[2] as HTMLElement).queryByRole('link')).not.toBeInTheDocument();
-    expect(rows[4]).toHaveTextContent('Finish Worried or Upset Parent to open');
+    // Locked ones say what opens them and aren't links; moments open in order.
+    expect(rows[1]).toHaveTextContent('Finish Morning Greeting to open');
+    expect(within(rows[1] as HTMLElement).queryByRole('link')).not.toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent('Opens in order');
+    expect(rows[4]).toHaveTextContent('The last moment · the school tour');
 
-    expect(screen.getByRole('link', { name: /See progress/ })).toHaveAttribute('href', '/progress');
-
-    // The four main screens sit in a tab bar; Home is the current one.
-    const tabs = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(tabs).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-    expect(within(tabs).getByRole('link', { name: 'Practise' })).toHaveAttribute('href', '/practise');
-    expect(within(tabs).getByRole('link', { name: 'Phrasebook' })).toHaveAttribute('href', '/phrasebook');
-    expect(within(tabs).getByRole('link', { name: 'Me' })).toHaveAttribute('href', '/me');
+    // Day 0: how a practice works, no progress link yet, and no tab bar (v5).
+    expect(screen.getByRole('heading', { name: 'How ELSA works' })).toBeInTheDocument();
+    expect(screen.getByText('Hear the parent')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /See progress/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
   });
 
   it('Practise tab: story, rehearse and the anytime moments', async () => {
@@ -61,7 +58,7 @@ describe('Home', () => {
     expect(screen.getByRole('link', { name: /Settings and privacy/i })).toHaveAttribute('href', '/settings');
   });
 
-  it('in progress: where she left off, done moments link to their summary, streak and snowflakes show', async () => {
+  it('in progress: where she left off, done moments link to their summary', async () => {
     const api = testApi();
     api.seedDemoProgress();
     renderRoute('/', api);
@@ -73,15 +70,15 @@ describe('Home', () => {
       'href',
       '/moments/morning-greeting/summary',
     );
-    expect(within(list).getByRole('link', { name: /^Continue Parent Meeting\. Response 5 of \d+$/ })).toHaveAttribute('href', '/moments/parent-meeting');
-    expect(screen.getByText(/Your private streak/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /snowflakes? this week/ })).toHaveAttribute('href', '/me');
+    expect(within(list).getByRole('link', { name: 'Continue Parent Meeting. In progress' })).toHaveAttribute('href', '/moments/parent-meeting');
+    expect(screen.getByRole('link', { name: /See progress/ })).toHaveAttribute('href', '/progress');
+    expect(screen.queryByRole('heading', { name: 'How ELSA works' })).not.toBeInTheDocument();
   });
 
   it('sends a teacher who hasn’t accepted yet to the welcome screens', async () => {
     const api = createMockApi({ storage: memoryStore(), latencyMs: 0 });
     const { router } = renderRoute('/', api);
-    expect(await screen.findByRole('heading', { name: 'Hi Priya, I’m ELSA' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hi, I’m ELSA' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/welcome');
   });
 });
