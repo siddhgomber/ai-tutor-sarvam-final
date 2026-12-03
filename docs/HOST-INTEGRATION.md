@@ -14,7 +14,7 @@ https://<elsa-host>/in?uid=<teacher id>&name=<display name>&centre=<centre id>&t
 | `uid` | yes | Buddy's World's stable ID for the teacher. 1–128 characters: letters, digits, `.` `_` `-` (no `..`). |
 | `name` | yes | Her display name, up to 80 characters. ELSA greets her by the first word. |
 | `centre` | no | Her centre's ID (same character rules as `uid`). Without it she can't join a practice group. |
-| `ts` | yes | The current Unix time in seconds, when the link is made. |
+| `ts` | yes | The current Unix time when the link is made, in seconds (milliseconds also work). |
 | `sig` | yes | The signature below, as 64 lowercase hex characters. |
 
 Make a fresh link each time she taps ELSA. A link works for **5 minutes**
@@ -80,16 +80,32 @@ From the ELSA server (or `docker compose exec app …`):
 python -m ai_tutor make-link test-teacher Priya --centre pune-01 --base https://elsa.example
 ```
 
-A bad, edited or expired link shows "This link has expired. Please open ELSA again from Buddy's
-World." and sets no cookie. The server logs `entry_rejected` with the reason (`missing`,
-`malformed`, `expired`, `bad_signature`), never the teacher's details.
+An expired link shows "This link has expired"; a link that fails the signature check shows "Can’t
+open ELSA". Neither sets a cookie. The server logs `entry_rejected` with the reason and the link's
+age, never the teacher's details. The admin console (Settings → Buddy's World link key) counts the
+reasons for the last 24 hours.
+
+| Reason | What it means | Fix |
+|---|---|---|
+| `bad_signature` | The key or the signed text differs | Use the key shown in the admin console; sign the **raw** values `uid\nname\ncentre\nts` before URL-encoding, with `centre` empty when absent and `ts` exactly as sent |
+| `expired` | Signature right, link older than 5 minutes | Make the link when she taps ELSA, not in advance |
+| `from_future` | Signature right, `ts` ahead of ELSA's clock | Fix the clock (Docker Desktop's drifts after a laptop sleeps: restart Docker) |
+| `missing` / `malformed` | No `ts`/`sig`, or not digits / 64 hex characters | Add both |
+| `cookie_blocked` | The link was fine, but the browser or WebView refused the cookie | Enable cookies in the WebView (`CookieManager.setAcceptCookie(true)`); serve ELSA over HTTPS |
+
+`ts` may be Unix seconds or milliseconds (`System.currentTimeMillis()` as is).
+
+To test a link, run `python -m ai_tutor check-link "<link>"`. It says OK, or names the reason and
+the fix. It never prints the key.
 
 In development (`ENVIRONMENT=development`, no secret set), plain `/in?uid=…&name=…` links work.
-Production refuses to start without a secret.
+Production always checks signatures, with `ENTRY_LINK_SECRET` or the deployment's own key.
 
 ## 3. Showing ELSA
 
-- **In a WebView or Custom Tab:** open the link; ELSA redirects to `/`.
+- **In a WebView or Custom Tab:** open the link; ELSA redirects to `/`. The WebView must accept cookies.
+  Over plain `http://` on a LAN address, ELSA sends its cookies without `Secure` so testing works;
+  use HTTPS for real use.
 - **In an `<iframe>`:** set `EMBED_ORIGINS=https://<buddys-world-origin>` on ELSA. The session cookie
   then becomes `SameSite=None; Secure`, so ELSA must be served over HTTPS.
 - ELSA needs the microphone. In a WebView, grant `RECORD_AUDIO` and allow

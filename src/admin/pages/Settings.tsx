@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
-import { adminApi, download } from '../api';
+import { adminApi, download, type LinkSecret } from '../api';
 import { adminKeys } from '../keys';
 import { ConfirmDialog, ErrorBox, Field, Loading, PageHeader, Panel, Table, Td, TextArea, TextInput, Th } from '../ui';
 import { errorMessage, fmtAgo, fmtDate } from '../format';
@@ -128,6 +128,44 @@ const LINK_SOURCE: Record<'env' | 'generated' | 'none', string> = {
   none: 'Development mode: unsigned links are accepted, so there is no key.',
 };
 
+const PROBLEM_TEXT: Record<string, string> = {
+  bad_signature: 'Wrong signature: Buddy’s World signs with a different key, or signs different text',
+  expired: 'Expired: the link was older than allowed when it was opened',
+  from_future: 'From the future: a clock is wrong (here or at Buddy’s World)',
+  missing: 'Not signed: the link had no ts / sig',
+  malformed: 'Malformed ts or sig',
+  cookie_blocked: 'Signed in, but the browser or app refused the cookie',
+};
+
+/** Why sign-in links failed lately (reason and timing only; never who). */
+function LinkProblems({ data }: { data: LinkSecret }) {
+  const entries = Object.entries(data.problems.counts).sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="mt-4 rounded-xl border border-line px-3 py-2.5 text-[14px]">
+      <p className="font-bold">Sign-in problems, last 24 hours</p>
+      {entries.length === 0 ? (
+        <p className="text-ink-2">None since the server started. Links open in {Math.round(data.maxAgeSeconds / 60)} minutes or less.</p>
+      ) : (
+        <ul className="mt-1 space-y-0.5">
+          {entries.map(([reason, n]) => (
+            <li key={reason}>
+              <b>{n}×</b> {PROBLEM_TEXT[reason] ?? reason}
+            </li>
+          ))}
+          {data.problems.lastAgeSeconds !== null && (
+            <li className="text-ink-2">
+              Last one: {data.problems.lastReason}, link age {data.problems.lastAgeSeconds} s{data.problems.milliseconds ? ' (ts in milliseconds)' : ''}.
+            </li>
+          )}
+        </ul>
+      )}
+      <p className="mt-1 text-[12.5px] text-ink-2">
+        Server time {data.serverTime ? new Date(data.serverTime).toLocaleString() : '—'}. Check a link with <code>python -m ai_tutor check-link "&lt;link&gt;"</code>.
+      </p>
+    </div>
+  );
+}
+
 /** The key Buddy's World signs /in links with. Revealing it is audit-logged. */
 function LinkKeyPanel() {
   const toast = useToasts((s) => s.push);
@@ -157,6 +195,12 @@ function LinkKeyPanel() {
             Buddy’s World signs each ELSA link with this key (docs/HOST-INTEGRATION.md). Give it to their server team only; never put it in the app.
           </p>
           <p className="mt-2 text-[14px] font-semibold text-ink">{LINK_SOURCE[info.data.source]}</p>
+          {info.data.ephemeral && (
+            <p role="alert" className="mt-3 rounded-xl bg-danger-wash px-3 py-2 text-[14px] font-semibold text-danger-ink">
+              This key is kept in SQLite inside the container, so the next deploy makes a new one and Buddy’s World’s links stop working. Set ENTRY_LINK_SECRET, add PostgreSQL, or mount a volume at /app/backend/data.
+            </p>
+          )}
+          <LinkProblems data={info.data} />
           {info.data.source !== 'none' &&
             (secret ? (
               <div className="mt-4 flex flex-wrap items-center gap-3">

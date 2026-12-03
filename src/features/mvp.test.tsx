@@ -19,7 +19,7 @@ describe('Welcome (day 0)', () => {
     await user.click(await screen.findByRole('radio', { name: /Worried or Upset Parent/ }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('heading', { name: 'Let’s say hello' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Start the Chat' })).toHaveAttribute('href', '/moments/hello-elsa');
+    expect(screen.getByRole('link', { name: 'Start the chat' })).toHaveAttribute('href', '/moments/hello-elsa');
     expect((await api.getPreferences()).hardestMomentId).toBe('upset-parent');
     expect(router.state.location.pathname).toBe('/welcome');
   });
@@ -33,7 +33,7 @@ describe('Learn step', () => {
     expect(screen.getByText('“Just to confirm: five ml at eleven?”')).toBeInTheDocument();
     expect(screen.getByText(/Use “will” for promises/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save to phrasebook: Just to confirm: five ml at eleven?' }));
-    await user.click(screen.getByRole('button', { name: 'Start the Role-play' }));
+    await user.click(screen.getByRole('button', { name: 'Start the role-play' }));
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/moments/morning-greeting'));
   });
 });
@@ -55,11 +55,11 @@ describe('Tell me what happened', () => {
     // jsdom has no Web Audio or sockets, so the typing form shows straight away.
     await user.type(await screen.findByRole('textbox', { name: 'What happened?' }), 'A boy named Rohan cried and I told his mother he eat well.');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByRole('heading', { name: 'Next Time, You Could Say' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Next time, you could say' })).toBeInTheDocument();
     expect(screen.queryByText(/Rohan/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Grammar fix' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Tell Another' }));
-    expect(await screen.findByRole('heading', { name: 'Earlier Stories' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Tell another' }));
+    expect(await screen.findByRole('heading', { name: 'Earlier stories' })).toBeInTheDocument();
   });
 });
 
@@ -93,7 +93,7 @@ describe('Settings', () => {
     expect(await screen.findByRole('switch', { name: 'Quiet mode' })).toHaveAttribute('aria-checked', 'true');
     expect((await api.getPreferences()).quietMode).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Delete My Data' }));
+    await user.click(screen.getByRole('button', { name: 'Delete my data' }));
     const dialog = screen.getByRole('dialog', { hidden: true });
     await user.click(within(dialog).getByRole('button', { name: 'Delete', hidden: true }));
     expect(await screen.findByText('Your practice data was deleted.')).toBeInTheDocument();

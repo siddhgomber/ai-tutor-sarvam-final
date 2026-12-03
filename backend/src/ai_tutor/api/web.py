@@ -9,7 +9,8 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 
 from ..deps import DB, learner_from_cookie, state
-from .entry import denied_page
+from ..logs import log
+from .entry import cookie_blocked_page, denied_page
 from .pages import message_page
 
 router = APIRouter(include_in_schema=False)
@@ -56,5 +57,10 @@ async def app_page(path: str, request: Request, db: DB) -> Response:
     if path.startswith("api/"):
         return Response('{"detail":"Not Found"}', status_code=404, media_type="application/json")
     if await learner_from_cookie(request, db) is None:
+        if request.query_params.get("in") == "1":
+            # Straight from a good /in, yet no cookie came back: the browser or WebView refused it.
+            state(request).entry_events.add("cookie_blocked")
+            log.warning("entry_cookie_blocked", scheme=request.url.scheme)
+            return cookie_blocked_page()
         return denied_page()
     return _index(dist)

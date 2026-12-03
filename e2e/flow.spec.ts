@@ -26,6 +26,7 @@ async function replyOnce(page: Page) {
 }
 
 test('day 0 to a finished moment, end to end', async ({ page }) => {
+  test.setTimeout(90_000); // a whole moment, with an accessibility check on every screen
   // Welcome: consent (voice never stored), hardest moment, first chat.
   await page.goto('/?demo=reset');
   await expect(page.getByRole('heading', { name: 'Hi Priya, I’m ELSA' })).toBeVisible();
@@ -36,7 +37,7 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Not sure yet' }).click();
   await expectAccessible(page);
-  await page.getByRole('link', { name: 'Start the Chat' }).click();
+  await page.getByRole('link', { name: 'Start the chat' }).click();
   for (let i = 1; i <= 3; i++) {
     await expect(page.getByText(`Response ${i} of 3`)).toBeVisible();
     await replyOnce(page);
@@ -51,9 +52,16 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await page.getByRole('link', { name: 'Start Morning Greeting at Drop-off' }).click();
   await expect(page.getByRole('heading', { name: 'Drop-off: calm and clear' })).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Start the Role-play' }).click();
+  await page.getByRole('button', { name: 'Start the role-play' }).click();
   await expect(page.getByText('Response 1 of 6')).toBeVisible();
   await expectAccessible(page);
+  // The full answer, the whole chat and the leave sheet are accessible too.
+  await page.getByRole('button', { name: /Show a full answer/ }).click();
+  await expect(page.getByText('Try it in your own words first')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Show chat' }).click();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Hide chat' }).click();
 
   await replyOnce(page);
   await expect(page.getByRole('heading', { name: 'Grammar fix' })).toBeVisible();
@@ -61,6 +69,11 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Save to phrasebook: She will settle in quickly.' }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Response 2 of 6')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { name: 'Leave this moment?' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Keep practising' }).click();
 
   for (let i = 2; i <= 6; i++) {
     await expect(page.getByText(`Response ${i} of 6`)).toBeVisible();
@@ -95,7 +108,7 @@ test('story, rehearse, certificate and settings screens are accessible', async (
   await page.goto('/story'); // the demo build has no realtime socket, so typing shows straight away
   await page.getByRole('textbox', { name: 'What happened?' }).fill('A parent asked me about lunch and I said he eat well today.');
   await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByRole('heading', { name: 'Next Time, You Could Say' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Next time, you could say' })).toBeVisible();
   await expectAccessible(page);
 
   // Several slips at once, sorted by kind, with the whole reply fixed at the end.
@@ -131,14 +144,14 @@ test('story, rehearse, certificate and settings screens are accessible', async (
   await expect(page.getByRole('heading', { name: 'Practise together' })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('textbox', { name: 'Group name' }).fill('Lotus Room');
-  await page.getByRole('button', { name: 'Start Group' }).click();
+  await page.getByRole('button', { name: 'Start group' }).click();
   await expect(page.getByRole('heading', { name: 'Lotus Room' })).toBeVisible();
   await expect(page.getByText('Teachers (1 of 5)')).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Leave Group' }).click();
-  await page.getByRole('button', { name: 'Yes, Leave' }).click();
+  await page.getByRole('button', { name: 'Leave group' }).click();
+  await page.getByRole('button', { name: 'Yes, leave' }).click();
   await page.getByRole('textbox', { name: 'Invite code' }).fill('sun-4kd');
-  await page.getByRole('button', { name: 'Join Group' }).click();
+  await page.getByRole('button', { name: 'Join group' }).click();
   await expect(page.getByRole('heading', { name: 'Sunflower Room' })).toBeVisible();
   await expect(page.getByText('Meera Iyer')).toBeVisible();
   await expectAccessible(page);
@@ -160,7 +173,7 @@ test.describe('dark appearance', () => {
 
     await page.goto('/moments/morning-greeting/learn');
     await expectAccessible(page);
-    await page.getByRole('button', { name: 'Start the Role-play' }).click();
+    await page.getByRole('button', { name: 'Start the role-play' }).click();
     await replyOnce(page);
     await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
     await expectAccessible(page);

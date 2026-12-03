@@ -15,8 +15,9 @@ FROM python:3.12-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     ENVIRONMENT=production PYTHONPATH=/app/backend/src
 WORKDIR /app
-COPY backend/requirements.txt backend/requirements.txt
-RUN pip install -r backend/requirements.txt
+COPY backend/requirements.txt backend/constraints.txt backend/
+# Pinned to the versions this image was tested with (backend/constraints.txt), so rebuilds are repeatable.
+RUN pip install -r backend/requirements.txt -c backend/constraints.txt
 COPY backend ./backend
 COPY content ./content
 COPY --from=web /src/dist ./dist
@@ -28,4 +29,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 WORKDIR /app/backend
 # Listens on $PORT when the platform sets one (Railway, Render, Heroku-style hosts), else 8000.
 # No uvicorn access log: its request lines would include query strings (the app logs requests itself).
-CMD ["sh", "-c", "exec python -m uvicorn ai_tutor.asgi:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips '*' --no-access-log"]
+# FORWARDED_ALLOW_IPS: which proxies may set X-Forwarded-For/-Proto. '*' suits Railway/Render, where only
+# their proxy can reach the app; on your own server set it to the reverse proxy's address (e.g. 127.0.0.1).
+CMD ["sh", "-c", "exec python -m uvicorn ai_tutor.asgi:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-*}\" --no-access-log"]

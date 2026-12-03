@@ -1,6 +1,6 @@
 [project]
 name = "ai-tutor-backend"
-version = "1.0.0"
+version = "1.1.0"
 description = "AI Tutor speaking-practice backend: journey API, Gemini evaluation, reports and admin console API"
 requires-python = ">=3.10"
 dependencies = [

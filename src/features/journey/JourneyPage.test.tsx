@@ -57,8 +57,8 @@ describe('Home', () => {
     expect(await screen.findByRole('heading', { name: 'Priya' })).toBeInTheDocument();
     expect(screen.getByText('Practice days').closest('div')).toHaveTextContent(/Practice days\d+/);
     expect(screen.getByRole('link', { name: /Your progress/i })).toHaveAttribute('href', '/progress');
-    expect(screen.getByRole('link', { name: /Your Certificate/ })).toHaveAttribute('href', '/certificate');
-    expect(screen.getByRole('link', { name: /Settings and Privacy/ })).toHaveAttribute('href', '/settings');
+    expect(screen.getByRole('link', { name: /Your certificate/i })).toHaveAttribute('href', '/certificate');
+    expect(screen.getByRole('link', { name: /Settings and privacy/i })).toHaveAttribute('href', '/settings');
   });
 
   it('in progress: where she left off, done moments link to their summary, streak and snowflakes show', async () => {

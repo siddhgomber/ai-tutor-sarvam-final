@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import time
+from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -14,6 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from .config import Settings
 from .db import Database, utcnow
+from .logs import log
 from .models import AdminSession, AdminUser, Learner, LearnerSession
 from .security.ratelimit import RateLimiter
 from .security.tokens import hash_token
@@ -21,6 +24,32 @@ from .services.evaluator import Evaluator
 from .services.listen import Listener
 from .services.story import StoryCoach
 from .services.voice import VoiceService
+
+
+class EntryEvents:
+    """The last few hundred sign-in problems, in memory (reason and timing only; no ids or names), so the
+    admin console can say why links fail."""
+
+    def __init__(self, size: int = 500) -> None:
+        self._items: deque[tuple[float, str, int | None, bool]] = deque(maxlen=size)
+
+    def add(self, reason: str, age_seconds: int | None = None, milliseconds: bool = False) -> None:
+        self._items.append((time.time(), reason, age_seconds, milliseconds))
+
+    def summary(self, hours: float = 24) -> dict[str, object]:
+        since = time.time() - hours * 3600
+        recent = [x for x in self._items if x[0] >= since]
+        counts: dict[str, int] = {}
+        for _, reason, _, _ in recent:
+            counts[reason] = counts.get(reason, 0) + 1
+        last = recent[-1] if recent else None
+        return {
+            "counts": counts,
+            "last_reason": last[1] if last else None,
+            "last_age_seconds": last[2] if last else None,
+            "last_at": datetime.fromtimestamp(last[0], timezone.utc).isoformat() if last else None,
+            "milliseconds": any(x[3] for x in recent),
+        }
 
 
 @dataclass
@@ -33,6 +62,7 @@ class AppState:
     listener: Listener | None = None
     limits: dict[str, RateLimiter] = field(default_factory=dict)
     # Signs /in links: ENTRY_LINK_SECRET, or the key this deployment generated (set at startup).
+    entry_events: EntryEvents = field(default_factory=lambda: EntryEvents())
     link_secret: str = ""
     link_secret_source: str = "none"  # noqa: S105 - a label, not a secret
 
@@ -48,6 +78,30 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
 
 
 DB = Annotated[AsyncSession, Depends(get_db)]
+
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_warned_plain_http = False
+
+
+def cookie_secure(request: Request, settings: Settings) -> bool:
+    """Secure cookies when configured, but only where a browser can keep them: over HTTPS, or on localhost.
+    On plain http:// (a phone or emulator on the LAN, an app WebView) a Secure cookie is silently dropped and
+    sign-in fails, so it is sent without Secure there, with a warning in the log."""
+    global _warned_plain_http
+    if not settings.secure_cookies:
+        return False
+    host = (request.url.hostname or "").lower()
+    if request.url.scheme == "https" or host in _LOCAL_HOSTS or host.endswith(".localhost"):
+        return True
+    if not _warned_plain_http:
+        _warned_plain_http = True
+        log.warning(
+            "cookie_plain_http",
+            hint="ELSA is served over plain http on a non-localhost address, so its cookies can't be Secure. "
+            "Use HTTPS (a reverse proxy) for real use.",
+        )
+    return False
 
 
 def client_ip(request: Request) -> str:

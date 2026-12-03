@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date, timedelta
 from typing import Annotated, Any, Literal
@@ -12,7 +13,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
 from ..db import utcnow
-from ..deps import DB, CurrentAdmin, client_ip, current_admin, limit, state
+from ..deps import DB, CurrentAdmin, client_ip, cookie_secure, current_admin, limit, state
 from ..logs import log
 from ..models import AdminSession, AdminUser, AppSetting, Learner, Moment
 from ..schemas import UID_PATTERN, AdminLoginIn, AdminMeOut, Camel
@@ -65,9 +66,10 @@ async def login(body: AdminLoginIn, request: Request, response: Response, db: DB
     admin = await db.scalar(select(AdminUser).where(func.lower(AdminUser.username) == body.username.strip().lower()))
     now = utcnow()
     if admin is not None and admin.locked_until and admin.locked_until > now:
-        verify_password(body.password, _DUMMY_HASH)
+        await asyncio.to_thread(verify_password, body.password, _DUMMY_HASH)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")  # same answer: no enumeration
-    ok = verify_password(body.password, admin.password_hash if admin else _DUMMY_HASH)
+    # scrypt takes ~0.1 s of CPU: off the event loop, so practice sockets never stall during a sign-in.
+    ok = await asyncio.to_thread(verify_password, body.password, admin.password_hash if admin else _DUMMY_HASH)
     if not admin or not ok or not admin.is_active:
         if admin is not None:
             admin.failed_logins += 1
@@ -96,7 +98,7 @@ async def login(body: AdminLoginIn, request: Request, response: Response, db: DB
         max_age=int(settings.admin_session_hours * 3600),
         path="/api/admin",
         httponly=True,
-        secure=settings.secure_cookies,
+        secure=cookie_secure(request, settings),
         samesite="strict",
     )
     return AdminMeOut(username=admin.username)
@@ -110,7 +112,11 @@ async def logout(request: Request, db: DB) -> Response:
         await db.execute(delete(AdminSession).where(AdminSession.token_hash == hash_token(token)))
     response = Response(status_code=204)
     response.delete_cookie(
-        settings.admin_cookie, path="/api/admin", httponly=True, secure=settings.secure_cookies, samesite="strict"
+        settings.admin_cookie,
+        path="/api/admin",
+        httponly=True,
+        secure=cookie_secure(request, settings),
+        samesite="strict",
     )
     return response
 
@@ -141,11 +147,11 @@ class PasswordChange(Camel):
 
 @router.post("/me/password", status_code=204)
 async def change_password(body: PasswordChange, request: Request, db: DB, admin: CurrentAdmin) -> Response:
-    if not verify_password(body.current_password, admin.password_hash):
+    if not await asyncio.to_thread(verify_password, body.current_password, admin.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong")
     if problem := password_problem(body.new_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
-    admin.password_hash = hash_password(body.new_password)
+    admin.password_hash = await asyncio.to_thread(hash_password, body.new_password)
     # Sign out every other session.
     token = request.cookies.get(state(request).settings.admin_cookie) or ""
     await db.execute(
@@ -331,23 +337,47 @@ async def put_nudge_settings(body: NudgeSettings, db: DB, admin: CurrentAdmin) -
     return await get_nudge_settings(db)
 
 
+class EntryProblems(Camel):
+    """Sign-in problems in the last 24 hours (since the server last started)."""
+
+    counts: dict[str, int] = Field(default_factory=dict)
+    last_reason: str | None = None
+    last_age_seconds: int | None = None
+    last_at: str | None = None
+    milliseconds: bool = False
+
+
 class LinkSecretOut(Camel):
     """How Buddy's World entry links are signed. ``secret`` only from the reveal call."""
 
     source: str  # env | generated | none
     secret: str | None = None
+    # The generated key lives in a database that is wiped on redeploy (SQLite inside the container).
+    ephemeral: bool = False
+    max_age_seconds: int = 300
+    server_time: str = ""
+    problems: EntryProblems = Field(default_factory=EntryProblems)
 
 
 @router.get("/link-secret", response_model=LinkSecretOut)
 async def get_link_secret(request: Request) -> LinkSecretOut:
-    return LinkSecretOut(source=state(request).link_secret_source)
+    st = state(request)
+    return LinkSecretOut(
+        source=st.link_secret_source,
+        ephemeral=st.link_secret_source == "generated" and st.settings.sqlite_fallback,  # noqa: S105 - a label
+        max_age_seconds=st.settings.entry_link_max_age_seconds,
+        server_time=utcnow().isoformat(),
+        problems=EntryProblems.model_validate(st.entry_events.summary()),
+    )
 
 
 @router.post("/link-secret/reveal", response_model=LinkSecretOut)
 async def reveal_link_secret(request: Request, db: DB, admin: CurrentAdmin) -> LinkSecretOut:
     st = state(request)
     await svc.audit(db, admin, "link_secret.revealed", "settings", "link_secret", source=st.link_secret_source)
-    return LinkSecretOut(source=st.link_secret_source, secret=st.link_secret or None)
+    out = await get_link_secret(request)
+    out.secret = st.link_secret or None
+    return out
 
 
 @router.get("/content/export")
@@ -404,7 +434,7 @@ async def create_admin(body: AdminCreate, db: DB, admin: CurrentAdmin) -> svc.Ad
         raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
     if await db.scalar(select(AdminUser).where(func.lower(AdminUser.username) == body.username.lower())):
         raise HTTPException(status.HTTP_409_CONFLICT, "That username is taken")
-    new = AdminUser(username=body.username, password_hash=hash_password(body.password))
+    new = AdminUser(username=body.username, password_hash=await asyncio.to_thread(hash_password, body.password))
     db.add(new)
     await db.flush()
     await svc.audit(db, admin, "admin.created", "admin", body.username)

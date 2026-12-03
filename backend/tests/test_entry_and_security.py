@@ -15,7 +15,7 @@ LINK_SECRET = "k" * 40
 
 def test_entry_sets_httponly_cookie_and_redirects_to_bare_url(client: TestClient) -> None:
     r = client.get("/in", params={"uid": "t-1", "name": "  Priya   Sharma "}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert r.status_code == 303 and r.headers["location"] == "/?in=1"
     cookie = r.headers["set-cookie"]
     assert "ai_tutor_session=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/" in cookie
     assert r.headers["cache-control"] == "no-store" and r.headers["referrer-policy"] == "no-referrer"
@@ -149,6 +149,23 @@ def test_oversized_request_rejected(learner: TestClient) -> None:
     assert r.status_code == 413
 
 
+def test_streamed_upload_without_a_length_is_refused(learner: TestClient) -> None:
+    def chunks():  # type: ignore[no-untyped-def]
+        yield b"x" * 1024
+
+    r = learner.post("/api/tutor/moments/morning-greeting/replies", content=chunks(), headers=CSRF)
+    assert r.status_code == 411
+
+
+def test_rate_limiter_forgets_old_keys() -> None:
+    from ai_tutor.security.ratelimit import RateLimiter
+
+    rl = RateLimiter(5, window_seconds=0.0)
+    for i in range(10_050):
+        rl.allow(f"k{i}")
+    assert len(rl._hits) < 10_050  # stale keys were dropped
+
+
 def test_signed_links_are_required_when_a_secret_is_set(tmp_path) -> None:  # type: ignore[no-untyped-def]
     settings = make_settings(tmp_path, entry_link_secret=LINK_SECRET)
     with TestClient(create_app(settings)) as c:
@@ -246,9 +263,10 @@ def test_admin_can_reveal_the_link_key(tmp_path) -> None:  # type: ignore[no-unt
         assert c.get("/api/admin/link-secret").status_code == 401
         r = c.post("/api/admin/login", json={"username": "ops", "password": ADMIN_PASSWORD}, headers=CSRF)
         assert r.status_code == 200
-        assert c.get("/api/admin/link-secret").json() == {"source": "env", "secret": None}
+        info = c.get("/api/admin/link-secret").json()
+        assert info["source"] == "env" and info["secret"] is None and info["ephemeral"] is False
         body = c.post("/api/admin/link-secret/reveal", headers=CSRF).json()
-        assert body == {"source": "env", "secret": LINK_SECRET}
+        assert body["source"] == "env" and body["secret"] == LINK_SECRET
         audit = c.get("/api/admin/audit").json()["items"]
         assert any(a["action"] == "link_secret.revealed" for a in audit)
 
@@ -259,3 +277,71 @@ def test_a_short_link_secret_is_ignored_not_fatal(tmp_path) -> None:  # type: ig
         assert c.get("/api/ready").json()["signed_links"] == "generated"
         key = c.app.state.ai_tutor.link_secret  # type: ignore[attr-defined]
         assert key != "short" and len(key) >= 32
+
+
+def test_health_names_the_version_and_release(client: TestClient, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from ai_tutor import __version__
+
+    monkeypatch.setenv("RAILWAY_GIT_COMMIT_SHA", "2d5a804abcdef0123456789")
+    assert client.get("/api/health").json() == {"ok": True, "version": __version__, "release": "2d5a804abcde"}
+
+
+def test_sign_in_problems_are_explained_and_counted(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = make_settings(
+        tmp_path, entry_link_secret=LINK_SECRET, admin_bootstrap_username="ops", admin_bootstrap_password=ADMIN_PASSWORD
+    )
+    now = int(time.time())
+    with TestClient(create_app(settings)) as c:
+        # Expired: the "expired" page. Wrong key: a different, honest page.
+        old = signed_entry_url("http://testserver", LINK_SECRET, "t-1", "Priya", None, ts=now - 900)
+        assert "This link has expired" in c.get(old, follow_redirects=False).text
+        wrong = signed_entry_url("http://testserver", "w" * 40, "t-1", "Priya", None)
+        r = c.get(wrong, follow_redirects=False)
+        assert r.status_code == 403 and "couldn’t be checked" in r.text
+        # Milliseconds (Java's currentTimeMillis) are accepted; the signature covers ts as sent.
+        ms = str(now * 1000)
+        params = {"uid": "t-2", "name": "Meera", "ts": ms, "sig": sign_entry(LINK_SECRET, "t-2", "Meera", None, ms)}
+        assert c.get("/in", params=params, follow_redirects=False).status_code == 303
+        # The admin console says why links failed (reason and age only).
+        c.post("/api/admin/login", json={"username": "ops", "password": ADMIN_PASSWORD}, headers=CSRF)
+        problems = c.get("/api/admin/link-secret").json()["problems"]
+        assert problems["counts"] == {"expired": 1, "bad_signature": 1}
+        assert problems["lastReason"] == "bad_signature"
+
+
+def test_a_browser_that_drops_the_cookie_gets_told(client: TestClient) -> None:
+    r = client.get("/in", params={"uid": "t-1", "name": "Priya"}, follow_redirects=False)
+    assert r.headers["location"] == "/?in=1"
+    client.cookies.clear()  # the browser / WebView refused it
+    page = client.get("/?in=1")
+    assert page.status_code == 403 and "couldn’t keep you signed in" in page.text
+
+
+def test_cookies_drop_secure_only_on_plain_http_lan_addresses(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = make_settings(tmp_path, cookie_secure=True)
+    for base, secure in (
+        ("https://elsa.example", True),
+        ("http://localhost:8000", True),
+        ("http://192.168.1.20:8000", False),
+    ):
+        with TestClient(create_app(settings), base_url=base) as c:
+            cookie = c.get("/in", params={"uid": "t-1", "name": "Priya"}, follow_redirects=False).headers["set-cookie"]
+            assert ("Secure" in cookie) is secure, base
+
+
+def test_check_link_cli_explains(tmp_path, monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+    from ai_tutor import cli
+    from ai_tutor.config import get_settings
+
+    monkeypatch.setenv("ENTRY_LINK_SECRET", LINK_SECRET)
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{(tmp_path / 'cli.db').as_posix()}")
+    get_settings.cache_clear()
+    try:
+        good = signed_entry_url("http://x", LINK_SECRET, "t-1", "Priya", None)
+        assert cli.main(["check-link", good]) == 0 and "OK" in capsys.readouterr().out
+        bad = signed_entry_url("http://x", "z" * 40, "t-1", "Priya", None)
+        assert cli.main(["check-link", bad]) == 1
+        out = capsys.readouterr().out
+        assert "bad_signature" in out and LINK_SECRET not in out
+    finally:
+        get_settings.cache_clear()

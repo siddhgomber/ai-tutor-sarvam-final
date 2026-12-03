@@ -11,11 +11,11 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select
 
 from ..db import utcnow
-from ..deps import DB, CurrentLearner, client_ip, limit, state
+from ..deps import DB, CurrentLearner, client_ip, cookie_secure, limit, state
 from ..logs import log
 from ..models import Learner, LearnerSession
 from ..schemas import EntryIn, MeOut
-from ..security.links import entry_problem
+from ..security.links import check_entry
 from ..security.tokens import hash_token, new_token
 from .pages import message_page
 
@@ -39,7 +39,7 @@ async def enter(
     st = state(request)
     settings = st.settings
     if st.link_secret:
-        problem = entry_problem(
+        check = check_entry(
             st.link_secret,
             uid or "",
             name or "",
@@ -47,14 +47,14 @@ async def enter(
             ts,
             sig,
             max_age=settings.entry_link_max_age_seconds,
+            skew=settings.entry_link_clock_skew_seconds,
         )
-        if problem:
-            log.warning("entry_rejected", reason=problem)
-            return message_page(
-                403,
-                "This link has expired",
-                "For your privacy, ELSA links only work for a few minutes. Please open ELSA again from Buddy’s World.",
-            )
+        if not check.ok:
+            reason = check.problem or "unknown"
+            st.entry_events.add(reason, check.age_seconds, check.milliseconds)
+            # Safe to log: why, and how old the link was. Never the uid, name, key or signature.
+            log.warning("entry_rejected", reason=reason, age_s=check.age_seconds, ts_ms=check.milliseconds)
+            return rejected_page(reason)
     try:
         entry = EntryIn(uid=uid or "", name=name or "", centre=centre or None)
     except ValidationError:
@@ -91,14 +91,15 @@ async def enter(
     # Housekeeping: expired sessions.
     await db.execute(delete(LearnerSession).where(LearnerSession.expires_at <= utcnow()))
 
-    response = RedirectResponse("/", status_code=303, headers=NO_STORE)  # nothing left in the address bar
+    # "/?in=1" lets the next page notice a browser that refused the cookie; the app removes it at once.
+    response = RedirectResponse("/?in=1", status_code=303, headers=NO_STORE)
     response.set_cookie(
         settings.session_cookie,
         token,
         max_age=int(settings.session_absolute_days * 86400),
         path="/",
         httponly=True,
-        secure=settings.secure_cookies,
+        secure=cookie_secure(request, settings),
         samesite=settings.session_samesite,  # lax: the host app navigates here; mutations are CSRF-guarded
     )
     return response
@@ -117,9 +118,33 @@ async def sign_out(request: Request, db: DB) -> Response:
         await db.execute(delete(LearnerSession).where(LearnerSession.token_hash == hash_token(token)))
     response = Response(status_code=204)
     response.delete_cookie(
-        settings.session_cookie, path="/", httponly=True, secure=settings.secure_cookies, samesite="lax"
+        settings.session_cookie, path="/", httponly=True, secure=cookie_secure(request, settings), samesite="lax"
     )
     return response
+
+
+def rejected_page(reason: str) -> HTMLResponse:
+    if reason in ("expired", "from_future"):
+        return message_page(
+            403,
+            "This link has expired",
+            "For your privacy, ELSA links only work for a few minutes. Please open ELSA again from Buddy’s World.",
+        )
+    return message_page(
+        403,
+        "Can’t open ELSA",
+        "This link couldn’t be checked. Please open ELSA again from Buddy’s World. If it keeps happening, tell "
+        "your ELSA admin (they can see why in the admin console).",
+    )
+
+
+def cookie_blocked_page() -> HTMLResponse:
+    return message_page(
+        403,
+        "ELSA couldn’t keep you signed in",
+        "This browser or app didn’t save ELSA’s sign-in. Allow cookies for this site, or open ELSA again from "
+        "Buddy’s World.",
+    )
 
 
 def denied_page() -> HTMLResponse:

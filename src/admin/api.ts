@@ -207,7 +207,23 @@ export type ReplyOutcome = 'all' | 'fix' | 'clean';
 export const NudgeSettingsSchema = z.object({ encouragement: z.string(), holidays: z.array(z.string()) });
 export type NudgeSettings = z.infer<typeof NudgeSettingsSchema>;
 
-export const LinkSecretSchema = z.object({ source: z.enum(['env', 'generated', 'none']), secret: z.optional(z.nullable(z.string())) });
+export const LinkSecretSchema = z.object({
+  source: z.enum(['env', 'generated', 'none']),
+  secret: z.optional(z.nullable(z.string())),
+  ephemeral: z._default(z.boolean(), false),
+  maxAgeSeconds: z._default(z.number(), 300),
+  serverTime: z._default(z.string(), ''),
+  problems: z._default(
+    z.object({
+      counts: z.record(z.string(), z.number()),
+      lastReason: z.nullable(z.string()),
+      lastAgeSeconds: z.nullable(z.number()),
+      lastAt: z.nullable(z.string()),
+      milliseconds: z.boolean(),
+    }),
+    { counts: {}, lastReason: null, lastAgeSeconds: null, lastAt: null, milliseconds: false },
+  ),
+});
 export type LinkSecret = z.infer<typeof LinkSecretSchema>;
 
 export const adminApi = {

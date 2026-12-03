@@ -6,10 +6,18 @@ import './styles/index.css';
 import { apiMode, createApi } from './api/client';
 import { App } from './app/App';
 import { initTheme } from './lib/theme';
+import { reloadOnStaleChunks } from './lib/staleChunks';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
 initTheme();
+reloadOnStaleChunks();
+// The server adds ?in=1 right after a sign-in link (to spot browsers that drop the cookie): tidy it away.
+if (new URLSearchParams(window.location.search).has('in')) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('in');
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+}
 
 createRoot(root).render(
   <StrictMode>

@@ -43,3 +43,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ai-tutor:ci .
+      - name: Smoke test (zero config: SQLite fallback, own link key)
+        run: |
+          docker run -d --name elsa -p 8000:8000 -e EVALUATOR=rules ai-tutor:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/ready && break; sleep 2; done
+          curl -sf http://127.0.0.1:8000/api/ready | grep -q '"signed_links":"generated"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8000/in?uid=ci&name=CI')" = 403
+          LINK=$(docker exec elsa python -m ai_tutor make-link ci CI --base http://127.0.0.1:8000 2>/dev/null | tail -1)
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$LINK")" = 303
+          docker logs elsa 2>&1 | tail -20

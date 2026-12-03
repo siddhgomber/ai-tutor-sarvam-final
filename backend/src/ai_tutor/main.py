@@ -18,6 +18,7 @@ from sqlalchemy import text
 
 from . import __version__
 from .api import admin, entry, health, host, journey, practice_ws, web
+from .api.health import release
 from .config import Settings, get_settings
 from .db import Database
 from .deps import AppState
@@ -147,9 +148,17 @@ def create_app(
             await bootstrap_admin(session, settings.admin_bootstrap_username, settings.admin_bootstrap_password)
             await session.commit()
             app_state.link_secret, app_state.link_secret_source = await resolve_link_secret(session, settings)
+        if app_state.link_secret_source == "generated" and settings.sqlite_fallback:  # noqa: S105 - a label
+            log.warning(
+                "entry_link_secret_ephemeral",
+                hint="The generated link key is stored in SQLite inside the container, so a redeploy makes a new one "
+                "and Buddy's World's links stop working. Set ENTRY_LINK_SECRET, add PostgreSQL, or mount a volume "
+                "at /app/backend/data.",
+            )
         log.info(
             "startup",
             version=__version__,
+            release=release(),
             env=settings.environment,
             evaluator=app_state.evaluator.name,
             voice=app_state.voice.synth.name if app_state.voice.synth else "browser",
@@ -188,6 +197,10 @@ def create_app(
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > settings.max_request_mb * 1024 * 1024:
             return JSONResponse({"detail": "Request too large"}, status_code=413)
+        # A streamed (chunked) body has no length to check up front: browsers always send one, so refuse.
+        chunked = "chunked" in request.headers.get("transfer-encoding", "").lower()
+        if request.method in UNSAFE and not length and chunked:
+            return JSONResponse({"detail": "Length required"}, status_code=411)
         # CSRF: state-changing API calls must carry a header a cross-site form can't set,
         # and (when the browser sends it) an Origin matching this site.
         if request.method in UNSAFE and path.startswith("/api/"):

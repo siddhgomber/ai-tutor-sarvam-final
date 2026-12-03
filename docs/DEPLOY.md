@@ -102,12 +102,16 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `HOST_API_KEY` | Turns on the reminders feed for Buddy's World. |
 | `EMBED_ORIGINS` | Only if Buddy's World shows ELSA in an `<iframe>`. |
 | `SCHOOL_TIMEZONE` | Streaks, school days and reminder times (default `Asia/Kolkata`). |
+| `FORWARDED_ALLOW_IPS` | Proxies trusted for `X-Forwarded-For` / `-Proto` (default `*`, right for Railway and Render). On your own server, set the reverse proxy's address. |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Gemini voices: mothers (`Kore`), fathers and "Mr." (`Charon`), ELSA (`Aoede`). |
 
 Run **one** app container. Rate limits and the realtime sockets live in memory.
 
 ## Go-live checklist
 
-- [ ] `GET /api/ready` → `{"ok": true, "database": "ok", "database_kind": "postgresql", …}`.
+- [ ] `GET /api/ready` → `{"ok": true, "database": "ok", "database_kind": "postgresql", "database_fallback": false, …}`.
+- [ ] `GET /api/health` shows the `release` (commit) you meant to deploy.
+- [ ] The link key is with Buddy's World's server team (admin console → Settings → Buddy's World link key).
 - [ ] A signed link from `python -m ai_tutor make-link <uid> <name>` opens the app; the same link
       edited by hand shows "This link has expired".
 - [ ] One full practice in Chrome on an Android phone: microphone prompt, a reply, feedback,

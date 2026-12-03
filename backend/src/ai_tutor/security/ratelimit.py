@@ -23,8 +23,9 @@ class RateLimiter:
             if len(hits) >= self.limit:
                 return False
             hits.append(now)
-            if len(self._hits) > 10_000:  # bound memory
-                for k in [k for k, v in self._hits.items() if not v][:5_000]:
+            if len(self._hits) > 10_000:  # bound memory: forget keys with no hit inside the window
+                stale = [k for k, v in self._hits.items() if not v or now - v[-1] > self.window]
+                for k in stale:
                     del self._hits[k]
             return True
 

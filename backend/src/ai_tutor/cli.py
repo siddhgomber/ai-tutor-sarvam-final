@@ -7,6 +7,7 @@ ai-tutor serve [--host H] [--port P]
 ai-tutor audio-check [--save FILE.wav]  (realtime voice + listening against real Gemini Live)
 ai-tutor make-link <uid> <name> [--centre C] [--base URL]   (a signed /in link, for testing)
 ai-tutor link-secret                    (prints the key Buddy's World signs links with)
+ai-tutor check-link "<link>"            (says whether a /in link is good, and if not, why)
 """
 
 from __future__ import annotations
@@ -96,6 +97,52 @@ async def _link_secret() -> tuple[str, str]:
     return found
 
 
+_EXPLAIN = {
+    "missing": "The link has no ts/sig: it isn't signed. Buddy's World must add ts and sig (docs/HOST-INTEGRATION.md).",
+    "malformed": "ts must be digits (Unix time) and sig 64 hex characters.",
+    "bad_signature": "The signature doesn't match. Either Buddy's World signs with a different key than this "
+    "deployment (compare with `link-secret`), or it signs different text: sign the raw values "
+    "uid\\nname\\ncentre\\nts (before URL-encoding, centre empty when absent).",
+    "expired": "The signature is right, but the link is older than allowed. Make links when she taps ELSA, "
+    "not in advance; or a clock is behind.",
+    "from_future": "The signature is right, but ts is ahead of this server's clock. One of the clocks is wrong "
+    "(Docker Desktop's clock drifts after a laptop sleeps: restart Docker).",
+}
+
+
+def _check_link(link: str) -> int:
+    import time as _time
+
+    from .security.links import check_entry, link_params
+
+    settings = get_settings()
+    secret, source = asyncio.run(_link_secret())
+    params = link_params(link)
+    print(f"server time (UTC): {_time.strftime('%Y-%m-%d %H:%M:%S', _time.gmtime())}")
+    print(f"key: {'ENTRY_LINK_SECRET' if source == 'env' else source}")
+    if not secret:
+        print("No key: development accepts unsigned links, so any /in link works.")
+        return 0
+    check = check_entry(
+        secret,
+        params.get("uid", ""),
+        params.get("name", ""),
+        params.get("centre") or None,
+        params.get("ts"),
+        params.get("sig"),
+        max_age=settings.entry_link_max_age_seconds,
+        skew=settings.entry_link_clock_skew_seconds,
+    )
+    if check.age_seconds is not None:
+        unit = " (ts in milliseconds)" if check.milliseconds else ""
+        print(f"link age: {check.age_seconds} s{unit}; allowed: up to {settings.entry_link_max_age_seconds} s")
+    if check.ok:
+        print("OK: this link opens ELSA.")
+        return 0
+    print(f"REFUSED ({check.problem}): {_EXPLAIN.get(check.problem or '', '')}")
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="ai-tutor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -120,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--centre", default=None)
     p.add_argument("--base", default="http://localhost:8000")
     sub.add_parser("link-secret", help="print the key Buddy's World signs entry links with")
+    p = sub.add_parser("check-link", help="say whether a /in link is good, and if not, why")
+    p.add_argument("link")
     args = ap.parse_args(argv)
 
     if args.cmd in ("create-admin", "reset-admin-password"):
@@ -142,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(signed_entry_url(args.base, secret, args.uid, args.name, args.centre))
         return 0
+    if args.cmd == "check-link":
+        return _check_link(args.link)
     if args.cmd == "link-secret":
         secret, source = asyncio.run(_link_secret())
         if not secret:

@@ -10,7 +10,7 @@ describe('Your Group', () => {
     renderRoute('/group');
     expect(await screen.findByRole('heading', { name: 'Practise together' })).toBeInTheDocument();
     expect(screen.getByText(/never sees what you said/)).toBeInTheDocument();
-    const start = screen.getByRole('button', { name: 'Start Group' });
+    const start = screen.getByRole('button', { name: 'Start group' });
     expect(start).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Group name' }), 'Lotus Room');
     await user.click(start);
@@ -24,12 +24,12 @@ describe('Your Group', () => {
     const user = userEvent.setup();
     renderRoute('/group');
     await user.type(await screen.findByRole('textbox', { name: 'Invite code' }), 'wrong1');
-    await user.click(screen.getByRole('button', { name: 'Join Group' }));
+    await user.click(screen.getByRole('button', { name: 'Join group' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No group has that code');
 
     await user.clear(screen.getByRole('textbox', { name: 'Invite code' }));
     await user.type(screen.getByRole('textbox', { name: 'Invite code' }), DEMO_GROUP_CODE.toLowerCase());
-    await user.click(screen.getByRole('button', { name: 'Join Group' }));
+    await user.click(screen.getByRole('button', { name: 'Join group' }));
     expect(await screen.findByRole('heading', { name: 'Sunflower Room' })).toBeInTheDocument();
     const list = screen.getByRole('list');
     const meera = within(list).getByText('Meera Iyer').closest('li');
@@ -37,8 +37,8 @@ describe('Your Group', () => {
     expect(within(meera!).getByRole('img', { name: '45 snowflakes this week' })).toBeInTheDocument();
     expect(within(list).getByText('You')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Leave Group' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, Leave', hidden: true })); // jsdom has no showModal
+    await user.click(screen.getByRole('button', { name: 'Leave group' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, leave', hidden: true })); // jsdom has no showModal
     expect(await screen.findByRole('heading', { name: 'Practise together' })).toBeInTheDocument();
   });
 
@@ -50,7 +50,7 @@ describe('Your Group', () => {
     expect(screen.getByRole('link', { name: /^\d+ snowflakes this week$/ })).toHaveAttribute('href', '/me');
     unmount();
     renderRoute('/me', api);
-    expect(await screen.findByRole('link', { name: /Your Group\s*Sunflower Room · 4 of 5 teachers/ })).toHaveAttribute('href', '/group');
+    expect(await screen.findByRole('link', { name: /Your group\s*Sunflower Room · 4 of 5 teachers/ })).toHaveAttribute('href', '/group');
     expect(screen.getByText('Snowflakes').closest('div')).toHaveTextContent(/this week/);
   });
 });

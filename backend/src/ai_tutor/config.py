@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     # it in the database (services/link_secret.py). Empty in development = unsigned links are accepted.
     entry_link_secret: str = ""
     entry_link_max_age_seconds: int = 300
+    # How far ahead of this server's clock a link's ts may be (the host's clock, or a drifting laptop's).
+    entry_link_clock_skew_seconds: int = 120
     # Production escape hatch for a closed demo with no host app. Never on a real server.
     allow_unsigned_entry: bool = False
 

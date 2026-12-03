@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import text
 
@@ -11,9 +13,17 @@ from ..deps import state
 router = APIRouter(prefix="/api", tags=["health"])
 
 
+def release() -> str:
+    """The deployed commit, when the host tells us (Railway, Render) or RELEASE is set; else "dev"."""
+    for name in ("RELEASE", "RAILWAY_GIT_COMMIT_SHA", "RENDER_GIT_COMMIT", "SOURCE_COMMIT"):
+        if value := os.environ.get(name, "").strip():
+            return value[:12]
+    return "dev"
+
+
 @router.get("/health")
 async def health() -> dict[str, object]:
-    return {"ok": True, "version": __version__}
+    return {"ok": True, "version": __version__, "release": release()}
 
 
 @router.get("/ready")
