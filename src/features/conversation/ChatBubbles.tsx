@@ -4,10 +4,11 @@ import { cn } from '@/lib/cn';
 import { changeAnchor, closestSentence, closestSpan, condenseDiff, diffWords } from '@/lib/wordDiff';
 import { groupSlips, slipsOf, type SlipView } from '@/lib/slips';
 import type { Character, GrammarFix, Reply } from '@/types/tutor';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PencilIcon, RetryIcon, SparkleIcon, SpeakerIcon } from '@/components/ui/Icons';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PencilIcon, RetryIcon, SparkleIcon } from '@/components/ui/Icons';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { Face } from './Portrait';
-import { useSpeech } from '@/lib/speech';
+import { lookFor } from './portraitLook';
+import { PARENT_PREFIX } from '@/lib/speech';
 
 /** The slip inside her words: bold red (screen readers hear it named, so colour isn't the only cue). */
 const SLIP = 'bg-transparent font-bold text-slip';
@@ -247,7 +248,10 @@ export function SaidTry({
   );
 }
 
-/** The parent's line: her name (on the newest line), a little face, the words, and a speaker to hear it again. */
+/**
+ * The parent's line: her name (on the newest line), a little face, the words, and a speaker to hear it
+ * again. In the first chat the "parent" is VANI herself, who is text only: no speaker.
+ */
 export const ParentBubble = memo(function ParentBubble({
   character,
   text,
@@ -279,7 +283,9 @@ export const ParentBubble = memo(function ParentBubble({
             <span className="sr-only">{character.name}: </span>
             {text}
           </p>
-          {showSpeaker && <SpeakerButton text={text} speechId={speechId} size="sm" className="size-[33px] border-[1.5px]" />}
+          {showSpeaker && lookFor(character).kind !== 'coach' && (
+            <SpeakerButton text={text} speechId={`${PARENT_PREFIX}${speechId}`} size="sm" className="size-[33px] border-[1.5px]" />
+          )}
         </div>
       </div>
     </li>
@@ -509,12 +515,9 @@ export function WellSaidSheet({ reply, onContinue, busy = false }: { reply: Repl
 export const CorrectionCard = memo(function CorrectionCard({
   reply,
   onRetry,
-  onListen,
 }: {
   reply: Reply;
   onRetry?: () => void;
-  /** Plays the better sentence (defaults to the speaker store). */
-  onListen?: () => void;
 }) {
   const { fix, positives, corrected, natural } = reply.feedback;
   const slips = slipsOf(reply.feedback);
@@ -526,11 +529,6 @@ export const CorrectionCard = memo(function CorrectionCard({
   useEffect(() => {
     if (document.activeElement === document.body || document.activeElement === null) card.current?.focus({ preventScroll: true });
   }, []);
-  const lineActions = (text: string, key: string) => (
-    <span className="flex shrink-0 flex-col gap-1.5">
-      <SpeakerButton text={text} speechId={`fix:${reply.turnId}:${reply.attempt}:${key}`} size="sm" />
-    </span>
-  );
 
   if (!fix) {
     return (
@@ -585,7 +583,7 @@ export const CorrectionCard = memo(function CorrectionCard({
       )}
       {many ? (
         <div className="mt-2.5 max-h-[40vh] overflow-y-auto overscroll-contain" tabIndex={many ? 0 : undefined} role={many ? 'group' : undefined} aria-label={t.conversation.slipCount(slips.length)}>
-          <SlipList transcript={reply.transcript} slips={slips} corrected={corrected} actions={lineActions} />
+          <SlipList transcript={reply.transcript} slips={slips} corrected={corrected} />
         </div>
       ) : (
         <>
@@ -629,24 +627,13 @@ export const CorrectionCard = memo(function CorrectionCard({
           )}
         </>
       )}
-      <div className={cn('flex flex-wrap items-center gap-[8px]', natural || many ? 'mt-[10.7px]' : 'mt-[16px]')}>
-        {onRetry && (
+      {onRetry && (
+        <div className={cn('flex flex-wrap items-center gap-[8px]', natural || many ? 'mt-[10.7px]' : 'mt-[16px]')}>
           <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="w-[140.7px] px-0">
             {t.conversation.sayItAgain}
           </OutlinePill>
-        )}
-        {!many && <ListenPill text={full || fix.better} speechId={`fix:${reply.turnId}:${reply.attempt}`} onListen={onListen} />}
-      </div>
+        </div>
+      )}
     </section>
   );
 });
-
-/** "Listen" as a labelled pill (the speaker store plays Bulbul's voice, else the browser's). */
-export function ListenPill({ text, speechId, onListen }: { text: string; speechId: string; onListen?: () => void }) {
-  const speak = useSpeech((s) => s.speak);
-  return (
-    <OutlinePill onClick={onListen ?? (() => speak(text, speechId))} icon={<SpeakerIcon size={17} strokeWidth={2.4} />} className="w-[100.8px] px-0">
-      {t.conversation.listenLabel}
-    </OutlinePill>
-  );
-}

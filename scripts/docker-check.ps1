@@ -40,27 +40,14 @@ if ((Run 'docker version' 'docker version --format "client {{.Client.Version}} /
 # 2. Settings for the stack (.env next to docker-compose.yml). Created once; never overwritten.
 $envFile = Join-Path $root '.env'
 if (-not (Test-Path $envFile)) {
-  $backendEnv = Join-Path $root 'backend\.env'
-  function FromBackendEnv([string]$name) {
-    if (-not (Test-Path $backendEnv)) { return '' }
-    $line = Select-String -Path $backendEnv -Pattern "^\s*$name\s*=" | Select-Object -First 1
-    if ($line) { return ($line.Line -split '=', 2)[1].Trim() -replace '\s+#.*$', '' }
-    return ''
-  }
-  $openai = FromBackendEnv 'OPENAI_API_KEYS'
-  $sarvam = FromBackendEnv 'SARVAM_API_KEY'
-  $key = $openai -and $sarvam
-  $evaluator = if ($key) { 'luna' } else { 'rules' }
+  # The keys stay in backend\.env: the app container reads it directly (docker-compose.yml, env_file).
   @(
     "POSTGRES_PASSWORD=$(NewSecret 28)",
-    "OPENAI_API_KEYS=$openai",
-    "SARVAM_API_KEY=$sarvam",
-    "EVALUATOR=$evaluator",
     "HOST_API_KEY=$(NewSecret 40)",
     'COOKIE_SECURE=true',
     'SCHOOL_TIMEZONE=Asia/Kolkata'
   ) | Set-Content -Path $envFile -Encoding ASCII
-  Say ""; Say "Created .env (evaluator: $evaluator; OpenAI + Sarvam keys copied from backend\.env: $([bool]$key))"
+  Say ""; Say 'Created .env (database password, host key). Keys are read from backend\.env.'
 } else {
   Say ""; Say 'Using the existing .env'
 }

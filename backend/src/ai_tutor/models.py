@@ -201,7 +201,7 @@ class Reply(Base):
     outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)  # retry | next | moved_on
     hints: Mapped[list[str] | None] = mapped_column(JSON, default=list)  # three hints for this try (retry)
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)  # her reply, every slip fixed (hint 4)
-    spoken: Mapped[str | None] = mapped_column(Text, nullable=True)  # the coach's praise, said aloud
+    spoken: Mapped[str | None] = mapped_column(Text, nullable=True)  # unused: VANI is text only (old rows only)
     follow_up: Mapped[str | None] = mapped_column(Text, nullable=True)  # the parent's next line, said aloud
     level: Mapped[int | None] = mapped_column(Integer, nullable=True)  # RESPONSELEVEL after this reply
 

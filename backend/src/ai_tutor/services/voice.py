@@ -1,14 +1,17 @@
-"""Spoken lines in Sarvam Bulbul v4 Flash (Indian English voices), English only.
+"""The parent's voice: Sarvam Bulbul v4 Flash (Indian English voices), English only.
+
+Only the parent speaks. VANI (the coach) communicates through text alone: her hints, fixes, praise and
+lesson phrases are never voiced, and neither is the first chat, where VANI herself is the one talking.
 
 Bulbul is billed per character, so the cost is kept down in four ways:
 
 * Sentence cache: every line is split into sentences, and each sentence is recorded once per voice and
   kept on disk as WAV. A line is played by joining its sentences, so "That's a relief! Ma'am, she ate
   well." costs nothing when both sentences were heard before, in any line, by any teacher.
-* Fixed wording: the coach's praise, the parent's reactions and goodbye (evaluator.py) and every published
-  line are recorded in the background at startup, so most lines are already paid for.
-* Only text the app itself shows the learner can be voiced (``VoiceService.allowed``), so the endpoint
-  can't be used as a general text-to-speech service.
+* Fixed wording: the parent's reactions and goodbye (evaluator.py) and every published parent line are
+  recorded in the background at startup, so most lines are already paid for.
+* Only the parent's lines that the app shows this learner can be voiced (``VoiceService.allowed``), so the
+  endpoint can't be used as a general text-to-speech service.
 * A daily cap on NEW characters sent to Bulbul (VOICE_NEW_CHARS_PER_DAY); past it the browser's own
   voice is used until the next day.
 
@@ -38,7 +41,6 @@ from .evaluator import (
     ASK_MORE_LINE,
     GOODBYE_LINE,
     PARENT_REACTIONS,
-    PRAISE_LINES,
     SAFE_PARENT_LINE,
     english_only,
     split_sentences,
@@ -68,7 +70,7 @@ class VoiceUnavailable(RuntimeError):
 
 @dataclass(frozen=True)
 class VoiceProfile:
-    voice: str  # a Bulbul speaker id, e.g. "ritu_en_edtech"
+    voice: str  # a Bulbul speaker id, e.g. "roopa_en_conversational"
 
 
 class Synthesizer(Protocol):
@@ -134,7 +136,7 @@ class BulbulSynthesizer:
 
 
 class VoiceService:
-    """Sentence cache on disk + de-duplicated synthesis + the allow-list of speakable text."""
+    """Sentence cache on disk + de-duplicated synthesis + the allow-list of speakable text (parents only)."""
 
     def __init__(
         self,
@@ -142,7 +144,6 @@ class VoiceService:
         cache_dir: Path,
         *,
         parent_voice: str,
-        coach_voice: str,
         model_tag: str,
         parent_voice_male: str | None = None,
         concurrency: int = 2,
@@ -152,7 +153,6 @@ class VoiceService:
         self.cache_dir = cache_dir
         self.parent_voice = parent_voice
         self.parent_voice_male = parent_voice_male or parent_voice
-        self.coach_voice = coach_voice
         self.model_tag = model_tag
         self.new_chars_per_day = new_chars_per_day
         self._locks: dict[str, asyncio.Lock] = {}
@@ -164,14 +164,12 @@ class VoiceService:
     def enabled(self) -> bool:
         return self.synth is not None
 
-    def parent(self, m: Moment) -> VoiceProfile:
-        if m.kind == "baseline":  # the first chat is VANI herself
-            return self.coach()
+    def parent(self, m: Moment) -> VoiceProfile | None:
+        """The parent's voice in this moment; None for the first chat, where VANI (text only) talks."""
+        if m.kind == "baseline":
+            return None
         male = is_male_character(m.character_name, m.character_role or "")
         return VoiceProfile(self.parent_voice_male if male else self.parent_voice)
-
-    def coach(self) -> VoiceProfile:
-        return VoiceProfile(self.coach_voice)
 
     def _path(self, sentence: str, profile: VoiceProfile) -> Path:
         key = "|".join((CACHE_VERSION, self.model_tag, LANGUAGE, profile.voice, sentence))
@@ -228,59 +226,43 @@ class VoiceService:
     # ---- what may be spoken -----------------------------------------------------------------
 
     async def allowed(self, db: AsyncSession, learner: Learner, text: str) -> VoiceProfile | None:
-        """The profile to speak ``text`` with, or None if the app never shows this learner that text."""
-        from .learner import allowed_source  # local import: learner imports journey → voice-free
-
+        """The parent's voice to speak ``text`` with, or None unless it is a parent's line this learner is
+        shown: a published line, or the parent's adaptive reply to one of her own replies."""
         if not english_only(text):
             return None
         moments = await published_moments(db)
         for m in moments:
             for t in m.turns:
-                if t.parent_line == text:
-                    return self.parent(m)
-        if text in PRAISE_LINES:
-            return self.coach()
-        # The parent's adaptive lines and the coach's praise from her own replies.
-        rows = await db.execute(
-            select(Run.moment_id, Reply.follow_up, Reply.spoken)
-            .join(Run, Reply.run_id == Run.id)
-            .where(
-                Run.learner_id == learner.id,
-                shown_reply(),
-                (Reply.follow_up == text) | (Reply.spoken == text),
-            )
+                if t.parent_line == text and (profile := self.parent(m)) is not None:
+                    return profile
+        moment_id = await db.scalar(
+            select(Run.moment_id)
+            .join(Reply, Reply.run_id == Run.id)
+            .where(Run.learner_id == learner.id, shown_reply(), Reply.follow_up == text)
             .limit(1)
         )
-        row = rows.first()
-        if row is not None:
-            moment_id, follow_up, _ = row
-            owner = next((x for x in moments if x.id == moment_id), None)
-            return self.parent(owner) if follow_up == text and owner is not None else self.coach()
-        return self.coach() if await allowed_source(db, learner, text) else None
+        owner = next((x for x in moments if x.id == moment_id), None)
+        return self.parent(owner) if owner is not None else None
 
     def fixed_lines(self) -> list[tuple[str, VoiceProfile]]:
-        """The fixed wording every teacher hears (praise, the parents' reactions and goodbye)."""
-        jobs = [(line, self.coach()) for line in PRAISE_LINES]
+        """The parents' fixed wording every teacher hears (reactions, goodbye)."""
+        jobs = []
         for voice in dict.fromkeys((self.parent_voice, self.parent_voice_male)):
             for line in (*PARENT_REACTIONS, GOODBYE_LINE, ASK_MORE_LINE, SAFE_PARENT_LINE):
                 jobs.append((line, VoiceProfile(voice)))
         return jobs
 
     async def prewarm(self, sessionmaker: Any) -> None:
-        """Record every published sentence that isn't cached yet (startup background task)."""
+        """Record every published parent sentence that isn't cached yet (startup background task)."""
         if self.synth is None:
             return
         async with sessionmaker() as db:
             moments = await published_moments(db)
         jobs: list[tuple[str, VoiceProfile]] = self.fixed_lines()
         for m in moments:
-            for t in m.turns:
-                jobs.append((t.parent_line, self.parent(m)))
-                if t.hint_kind == "sentence" and t.hint_text:
-                    jobs.append((t.hint_text, self.coach()))
-            for phrase in (m.lesson or {}).get("phrases", []):
-                if phrase.get("text"):
-                    jobs.append((str(phrase["text"]), self.coach()))
+            profile = self.parent(m)
+            if profile is not None:
+                jobs += [(t.parent_line, profile) for t in m.turns]
         sentences = list(dict.fromkeys((s, p) for text, p in jobs if english_only(text) for s in split_sentences(text)))
         todo = [(s, p) for s, p in sentences if not self._path(s, p).is_file()]
         made = failures = 0

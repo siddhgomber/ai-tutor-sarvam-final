@@ -132,7 +132,6 @@ def create_app(
             settings.voice_cache_dir,
             parent_voice=settings.parent_voice,
             parent_voice_male=settings.parent_voice_male,
-            coach_voice=settings.coach_voice,
             model_tag=f"{settings.sarvam_tts_model}|pace={settings.voice_pace}",
             new_chars_per_day=settings.voice_new_chars_per_day,
         ),

@@ -4,5 +4,5 @@ import { afterEach } from 'vitest';
 
 afterEach(() => cleanup());
 
-// jsdom has no WebGL: report "no canvas context" quietly (the 3D parent then stays illustrated).
+// jsdom has no canvas: report "no canvas context" quietly instead of logging "not implemented".
 HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;

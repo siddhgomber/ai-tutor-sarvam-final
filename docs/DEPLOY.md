@@ -70,14 +70,22 @@ any time from the console (Settings).
 On any Linux VM with Docker (a small one, say 2 vCPU and 2 GB RAM, is a reasonable start for the pilot):
 
 ```bash
-git clone https://github.com/sobbify/ai-tutor.git && cd ai-tutor
+git clone https://github.com/siddhgomber/ai-tutor-sarvam-final.git && cd ai-tutor-sarvam-final
+python3 run.py --setup-env        # writes backend/.env with OPENAI_API_KEYS and SARVAM_API_KEY
 cp docker.env.example .env
-# Edit .env: OPENAI_API_KEYS, SARVAM_API_KEY, POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g.
-# `openssl rand -base64 36`), and for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
+# Edit .env: POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g. `openssl rand -base64 36`), and
+# for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
 # ENTRY_LINK_SECRET is optional: leave it empty and the app makes its own key.
 docker compose up -d --build
 docker compose logs -f app        # wait for "startup", then Ctrl+C
+docker compose exec app python -m ai_tutor audio-check   # the keys reached the app and work
 ```
+
+**Where the keys come from:** the app container reads `backend/.env` (the same file the app uses
+locally) and `.env` next to `docker-compose.yml`. If both set a key, `backend/.env` wins, even when its
+value is empty. Neither file is copied into the image. Docker reads them when it *creates* the
+container, so after editing either one run `docker compose up -d --force-recreate app`; a plain
+`docker compose restart` keeps the old values.
 
 Then remove the `ADMIN_BOOTSTRAP_*` lines from `.env` (or create admins with
 `docker compose exec app python -m ai_tutor create-admin <name>` instead).
@@ -122,7 +130,7 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `EMBED_ORIGINS` | Only if Buddy's World shows VANI in an `<iframe>`. |
 | `SCHOOL_TIMEZONE` | Streaks, school days and reminder times (default `Asia/Kolkata`). |
 | `FORWARDED_ALLOW_IPS` | Proxies trusted for `X-Forwarded-For` / `-Proto` (default `*`, right for Railway and Render). On your own server, set the reverse proxy's address. |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`), VANI (`ritu_en_edtech`). |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`). Only parents speak: VANI is text only. |
 | `VOICE_NEW_CHARS_PER_DAY` | Cap on new characters sent to Bulbul per day (0 = none). |
 
 Run **one** app container. Rate limits and the realtime sockets live in memory.
@@ -137,7 +145,7 @@ Run **one** app container. Rate limits and the realtime sockets live in memory.
 - [ ] `docker compose exec app python -m ai_tutor audio-check` (or the service shell) runs Bulbul,
       Saaras and GPT-6 Luna end to end with the production keys.
 - [ ] One full practice in Chrome on an Android phone: microphone prompt, a reply with a slip (the
-      reprompt and a hint), a right reply (praise and the parent's answer aloud), summary. Reload
+      reprompt and a hint), a right reply ("Well said!" on screen and the parent's answer aloud), summary. Reload
       mid-line: it picks up where it was.
 - [ ] Console: you can sign in, see the learner, download a backup. Bootstrap variables removed.
 - [ ] Buddy's World generates links on its server (not in the app) and opens them in a WebView
