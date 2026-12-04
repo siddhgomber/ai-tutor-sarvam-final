@@ -120,9 +120,19 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await page.getByRole('button', { name: 'open the hint' }).click();
   await expect(page.getByText('She will…')).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Show chat' }).click();
-  await expectAccessible(page);
+  // The chat is open by default; "Hide chat" shows the parent's still 2D picture instead.
   await page.getByRole('button', { name: 'Hide chat' }).click();
+  await expect(page.getByRole('figure')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Show chat' }).click();
+
+  // A rude reply (with grammar mistakes) is asked to speak with compassion; the line stays.
+  await say(page, 'Shut up, you is very stupid mother.');
+  await replyOnce(page);
+  await expect(page.getByText('Let’s keep it kind')).toBeVisible();
+  await expect(page.getByText('Response 1 of 5')).toBeVisible();
+  await expectAccessible(page);
+  await page.evaluate(() => delete (globalThis as unknown as Record<string, unknown>).__elsaWords); // back to the demo line
 
   // A slip: a text reprompt and hints she reveals one at a time; then she says it again.
   await replyOnce(page);

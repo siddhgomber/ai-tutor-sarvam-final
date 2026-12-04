@@ -102,6 +102,22 @@ describe('Conversation', () => {
     expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
   });
 
+  it('a rude reply is asked to speak with compassion and try again; nothing of VANI is spoken', async () => {
+    const user = userEvent.setup();
+    const { useSpeech } = await import('@/lib/speech');
+    const spoken: string[] = [];
+    const unsub = useSpeech.subscribe((s) => s.speakingId && spoken.push(s.speakingId));
+    renderRoute('/moments/morning-greeting');
+    await speak(user, 'Shut up, you is very stupid mother.');
+    expect(await screen.findByText('Let’s keep it kind')).toBeInTheDocument();
+    expect(screen.getAllByText('Please don’t be rude. Speak to Ria’s mother with compassion, and try again.').length).toBeGreaterThan(0);
+    expect(screen.getByText('Response 1 of 5')).toBeInTheDocument(); // the line stays
+    await speak(user, 'Don’t worry, she will settle in quickly.');
+    expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
+    expect(spoken.every((id) => id.startsWith('parent:'))).toBe(true);
+    unsub();
+  });
+
   it('asks to try again when nothing was heard', async () => {
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');
@@ -123,22 +139,26 @@ describe('Conversation', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument(); // no typing fallback
   });
 
-  it('"Show chat" shows the whole conversation, each fix folded under her line', async () => {
+  it('the chat is open by default: the whole conversation, each fix folded under her line', async () => {
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');
+    // Open from the start: no picture of the parent until she asks for it.
+    expect(await screen.findByRole('button', { name: 'Hide chat' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
     for (let i = 0; i < 3; i++) await speak(user, null); // three tries with the slip: the line moves on
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
     await screen.findByText('Response 2 of 5');
-    // Just this line by default…
-    expect(screen.getByRole('list', { name: 'Conversation so far' })).not.toHaveTextContent('Ria is a little nervous today.');
-    await user.click(screen.getByRole('button', { name: 'Show chat' }));
     const chat = screen.getByRole('list', { name: 'Conversation so far' });
     expect(chat).toHaveTextContent('Good morning, Priya ma’am! Ria is a little nervous today.');
     expect(chat).toHaveTextContent('Good morning. Don’t worry, she settle quickly.');
     expect(chat).toHaveTextContent('She cried a lot last night about school.');
     await user.click(within(chat).getByRole('button', { name: /1 fix · Tap to see/ }));
     expect(chat).toHaveTextContent(/Try\s+Don’t worry, she will settle quickly\./);
-    expect(screen.getByRole('button', { name: 'Hide chat' })).toHaveAttribute('aria-pressed', 'true');
+    // "Hide chat": the parent's picture (a still 2D avatar) and just this line.
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
+    expect(screen.getByRole('figure')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Conversation so far' })).not.toHaveTextContent('Ria is a little nervous today.');
+    expect(screen.getByRole('button', { name: 'Show chat' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('back asks before leaving, and the place is saved', async () => {

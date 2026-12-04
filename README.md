@@ -136,20 +136,17 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   new words in green) and the rule, then docks into the chat after a few seconds; call controls
   (camera, captions, mic with a live level ring / Continue, type, leave). Every fix stores its
   category (migration 0004).
-- **Talking 3D parents** ([`@interviewflowai/talking-avatar`](https://talking-avatar.dev), MIT;
-  Microsoft Rocketbox avatars, MIT): the parent is a 3D head whose lips follow the line's Bulbul
-  voice, drawn over the moment's illustrated scene (school gate, classroom, office, phone call,
-  Diwali). Mothers use the built-in female head, fathers the male one.
-  - Lip sync runs **in the browser** from the audio; nothing is sent anywhere. The lip-sync model
-    and both heads are bundled and served by this app (no CDN).
-  - The code (three.js included) loads lazily on the Learn step and role-play only.
-  - It needs WebGL 2 and the server's (Bulbul) voice. Otherwise (and while it loads, and if it fails, and for
-    VANI) the **illustrated, animated portrait** shows instead (`features/conversation/Portrait.tsx`).
-    That portrait blinks, talks and follows the line's mood (calm / worried / upset).
-  - Settings → Appearance → "Talking 3D parents" turns it off on older phones.
+- **The parent as a simple 2D avatar** (`features/conversation/Portrait.tsx`): an original, flat
+  illustration of the parent (mothers and fathers look different) in the moment's scene (school gate,
+  classroom, office, phone call, Diwali). It is still: no animation, no lip sync. Its face follows the
+  line's mood (calm / worried / upset), and a "Speaking" badge shows while the parent's line plays.
   - A line with a `videoUrl` (set in Content) shows that video instead, with the line as captions.
-  - CSP: `script-src` allows `blob:` (its audio worklet) and `'wasm-unsafe-eval'` (its mesh
-    decoder; WebAssembly only, never JavaScript eval); `connect-src` allows `blob:` (its textures).
+- **Only the parent speaks.** The parent's lines are voiced (Bulbul v4 Flash, else the browser's voice);
+  VANI, the coach, communicates through text only: hints, fixes, praise, lesson phrases and the first
+  chat (where VANI herself talks) are never spoken, on the server (the voice endpoint refuses them) or in
+  the browser (the speech store only plays parent lines).
+- **The chat is open by default** on the role-play screen; "Hide chat" shows the parent's picture and
+  the scene instead.
 - **Appearance:** Light, Dark or Auto (follows the phone) in Settings, saved on the device. Every
   colour is a token in `styles/index.css`, so both themes pass WCAG AA (checked by axe in e2e).
   The admin console always stays light.

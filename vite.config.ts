@@ -9,13 +9,10 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
  * client injects inline scripts/styles.
  */
 function contentSecurityPolicy(apiOrigin: string): Plugin {
-  // blob: the 3D avatar's textures are unpacked from its model file and loaded from blob: URLs.
-  const connect = ["'self'", 'blob:', apiOrigin, apiOrigin.replace(/^http/, 'ws')].filter(Boolean).join(' ');
+  const connect = ["'self'", apiOrigin, apiOrigin.replace(/^http/, 'ws')].filter(Boolean).join(' ');
   const csp = [
     "default-src 'self'",
-    // blob: the 3D avatar's audio worklet; wasm-unsafe-eval: its mesh decoder (WebAssembly only,
-    // never JavaScript eval).
-    "script-src 'self' blob: 'wasm-unsafe-eval'",
+    "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
@@ -100,8 +97,6 @@ export default defineConfig(({ mode, command }) => {
       // No public source maps in the production build (the demo build keeps them for debugging).
       sourcemap: mode !== 'production',
       cssCodeSplit: true,
-      // The 3D avatar (three.js, ~900 kB) is its own lazy chunk, loaded only on the call screen.
-      chunkSizeWarningLimit: 1000,
     },
     test: {
       globals: true,

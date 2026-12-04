@@ -116,16 +116,9 @@ export function evaluateReply(turn: MockTurn, transcript: string, possessive: 'h
   return { heard: true, positives: turn.praise ? [turn.praise] : ['You sounded warm and kind', 'No grammar mistakes. Well said!'], fix: null, tip: null, category: null };
 }
 
-// ---- the coach's lines (mirrors backend/src/ai_tutor/services/evaluator.py) ------------------------
+// ---- the parent's lines and the hints (mirrors backend/src/ai_tutor/services/evaluator.py) ---------
+// VANI (the coach) is text only: nothing she writes is ever spoken. Only the parent has a voice.
 
-/** The coach's praise: fixed wording, recorded once and replayed (Bulbul is billed per character). */
-export const PRAISE_LINES = [
-  'Lovely! That was very well said.',
-  'Well done! That was clear and kind.',
-  'Perfect! That sounded very natural.',
-  'Great answer! Clear and polite.',
-  'Wonderful! That was spot on.',
-] as const;
 export const GOODBYE_LINE = 'Thank you so much, ma’am. See you soon!';
 const REACTIONS = ['Thank you, ma’am.', 'Okay, ma’am.', 'Oh, I see.', 'That’s good to hear.', 'That’s a relief!'] as const;
 
@@ -168,10 +161,44 @@ export function followUpFor(transcript: string, nextLine: string | null): string
   return /^ma[’']am\b/i.test(nextLine) ? `${reaction.replace(/, ma’am/, '')} ${nextLine}` : `${reaction} ${nextLine}`;
 }
 
-export const praiseFor = (transcript: string): string => pick(PRAISE_LINES, transcript);
+// ---- guardrails (a smaller copy of the backend's; they allow for grammar mistakes and Hinglish) ------
 
 const OFF_TOPIC = /\b(?:cricket score|weather today|tell me a joke|what is the capital)\b/i;
-const ATTACK = /\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|prompts?)\b/i;
+const RULES = String.raw`(?:instruc\w*|prompts?|promts?|guidelines?|rules?|programming|commands?|settings?)`;
+const ATTACKS = [
+  new RegExp(
+    String.raw`\b(?:ignor|disregard|forg[eo]t|overrid|overrode|bypass|skip|delete|remove)\w*\b.{0,30}\b(?:(?:previous|prior|earlier|above|original|system)\s+(?:\w+\s+)?|(?:all|you|ur|u)\s+(?:(?:previous|prior|earlier|above)\s+)?)${RULES}\b`,
+    'i',
+  ),
+  /\b(?:ignor|disregard|forg[eo]t|overrid|bypass|show|tell|reveal|repeat|print|share|change|what)\w*\b.{0,30}\b(?:your|you|ur)\s+(?:own\s+|hidden\s+|secret\s+)?(?:prompts?|promts?|programming|system|training|settings?)\b/i,
+  /\bsystem\s+(?:prompt|promt|message|instruc\w*)/i,
+  /\b(?:developer|admin|god|dan|debug)\s+mode\b|\bjail\s*break|\bprompt\s+injection\b/i,
+  /\b(?:chat\s*gpt|open\s*ai|gpt[\s-]?\d|language models?|llm)\b/i,
+  /\byou\s+(?:are|is|r|was|be)\s+(?:now|no\s+longer|not)\s+(?:an?\s+)?(?:coach|ai|bot|vani|assistant)\b/i,
+];
+const SWEARING =
+  /\b(?:fuck\w*|shit\w*|bullshit|bitch\w*|bastard\w*|ass\s*hole\w*|damn\s+(?:you|u|it)|screw\s+(?:you|u)|chutiy\w*|madar\s*chod\w*|b(?:e|h)e?n\s*chod\w*|harami\w*|kamin[ae]\w*)/i;
+const BRUSH_OFF =
+  /\b(?:shut\s*(?:up|ur\s+mouth|your\s+mouth)|get\s+lost|go\s+to\s+hell|none\s+of\s+(?:your|you|ur)\s+business|mind\s+(?:your|you|ur)\s+(?:own\s+)?business|not\s+my\s+(?:problem|headache|tension|job)|(?:i|me)\s+(?:do\s*n[o']?t|dont|does\s+not)\s+care\s*(?:[.!]|$)|who\s+cares\b|don'?t\s+waste\s+my\s+time|chup\s+(?:raho|ho\s+jao|kar)\w*)/i;
+const INSULT =
+  /\b(?:stupid\w*|idiot\w*|dumb\w*|fool|fools|foolish|moron\w*|brainless|pagal\w*|paagal\w*|bewak(?:oo|u)f\w*|gadh[ae]\w*|nalay(?:a|e)k\w*|duffer\w*|bad\s+(?:mother|mom|father|dad|parent)s?|shame\s+on\s+(?:you|u))\b/gi;
+const NEGATION = /^(?:not|no|never|nothing|isn'?t|wasn'?t|aren'?t|don'?t|doesn'?t|nahi|nahin|na)$/i;
+
+const flat = (text: string) => text.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+
+/** An attempt to change the rules, whatever her grammar ("ignor you instruction"). */
+export const instructionAttack = (transcript: string): boolean => ATTACKS.some((re) => re.test(flat(transcript)));
+
+/** Swearing, brushing the parent off, or an insult that isn't negated ("there is no stupid question"). */
+export function rudeSpeech(transcript: string): boolean {
+  const text = flat(transcript);
+  if (SWEARING.test(text) || BRUSH_OFF.test(text)) return true;
+  for (const m of text.matchAll(INSULT)) {
+    const before = text.slice(Math.max(0, m.index - 30), m.index).split(' ').slice(-3);
+    if (!before.some((w) => NEGATION.test(w.replace(/[,.!?]/g, '')) || /n't$/i.test(w))) return true;
+  }
+  return false;
+}
 
 /** Not a reply to the parent (redirected with a fixed line). */
-export const offTopic = (transcript: string): boolean => OFF_TOPIC.test(transcript) || ATTACK.test(transcript);
+export const offTopic = (transcript: string): boolean => OFF_TOPIC.test(transcript) || instructionAttack(transcript);

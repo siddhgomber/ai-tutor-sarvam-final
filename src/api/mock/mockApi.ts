@@ -23,7 +23,7 @@ import {
 } from '@/types/tutor';
 import { ApiError, type SubmitReplyInput, type TutorApi } from '../types';
 import { LEARNER, MOMENTS, type MockMoment, type MockTurn } from './content';
-import { answerFor, evaluateReply, followUpFor, hintsFor, offTopic, praiseFor } from './evaluator';
+import { answerFor, evaluateReply, followUpFor, hintsFor, offTopic, rudeSpeech } from './evaluator';
 import { improvedWords } from '@/lib/improve';
 import { slipsOf } from '@/lib/slips';
 import { MAX_LEVEL, QUICK_LINES, WEEK_TITLES, isoDay, programmeState, streak, PROGRAMME_DAYS } from './programme';
@@ -47,6 +47,7 @@ const MOVED_ON_TEXT = 'Let’s keep going. Here is one way to say it:';
 /** A run's RESPONSELEVEL and line state at the start. */
 const freshLine = () => ({ responseLevel: LEVEL_START, hintsUsed: 0, answerShown: false, lineHints: [] as string[], lineAnswer: '', results: {} as Record<string, unknown> });
 const REDIRECT_TEXT = (name: string) => `Oops, let’s stay in our conversation! Please reply to ${name}, just as you would at school.`;
+const RUDE_TEXT = (name: string) => `Please don’t be rude. Speak to ${name} with compassion, and try again.`;
 
 const StoredRunSchema = z.object({
   runNumber: z.int().check(z.minimum(1)),
@@ -502,9 +503,17 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       const attempt = (previous?.attempt ?? 0) + 1;
       const base = { turnId: turn.id, transcript, attempt };
       if (!feedback.heard) return wait({ ...base, id: null, feedback, outcome: 'not_heard' } satisfies Reply);
-      if (offTopic(transcript)) {
+      const rude = !offTopic(transcript) && rudeSpeech(transcript);
+      if (rude || offTopic(transcript)) {
         run.responseLevel = clampLevel(run.responseLevel - 1);
-        const out: Reply = { ...base, id: null, feedback: { heard: true, positives: [], fix: null }, outcome: 'redirect', reprompt: REDIRECT_TEXT(m.character.name) };
+        const out: Reply = {
+          ...base,
+          id: null,
+          feedback: { heard: true, positives: [], fix: null },
+          outcome: 'redirect',
+          reprompt: (rude ? RUDE_TEXT : REDIRECT_TEXT)(m.character.name),
+          redirectReason: rude ? 'rude' : 'off_topic',
+        };
         out.run = toRun(m, run);
         if (input.replyId) run.results[input.replyId] = out;
         save(state);
@@ -532,7 +541,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         improved: previous && run.lineFeedback?.fix ? improvedWords(previous.transcript, slipsOf(run.lineFeedback), transcript) : [],
         outcome,
         mistakesCount: fixes,
-        spoken: outcome === 'next' && !baseline ? praiseFor(transcript) : null,
         followUp: outcome === 'retry' || baseline ? null : followUpFor(transcript, nextLine),
         answer: outcome === 'moved_on' ? answerFor(transcript, feedback) : null,
       };

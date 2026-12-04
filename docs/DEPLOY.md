@@ -130,7 +130,7 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `EMBED_ORIGINS` | Only if Buddy's World shows VANI in an `<iframe>`. |
 | `SCHOOL_TIMEZONE` | Streaks, school days and reminder times (default `Asia/Kolkata`). |
 | `FORWARDED_ALLOW_IPS` | Proxies trusted for `X-Forwarded-For` / `-Proto` (default `*`, right for Railway and Render). On your own server, set the reverse proxy's address. |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`), VANI (`ritu_en_edtech`). |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`). Only parents speak: VANI is text only. |
 | `VOICE_NEW_CHARS_PER_DAY` | Cap on new characters sent to Bulbul per day (0 = none). |
 
 Run **one** app container. Rate limits and the realtime sockets live in memory.
@@ -145,7 +145,7 @@ Run **one** app container. Rate limits and the realtime sockets live in memory.
 - [ ] `docker compose exec app python -m ai_tutor audio-check` (or the service shell) runs Bulbul,
       Saaras and GPT-6 Luna end to end with the production keys.
 - [ ] One full practice in Chrome on an Android phone: microphone prompt, a reply with a slip (the
-      reprompt and a hint), a right reply (praise and the parent's answer aloud), summary. Reload
+      reprompt and a hint), a right reply ("Well said!" on screen and the parent's answer aloud), summary. Reload
       mid-line: it picks up where it was.
 - [ ] Console: you can sign in, see the learner, download a backup. Bootstrap variables removed.
 - [ ] Buddy's World generates links on its server (not in the app) and opens them in a WebView

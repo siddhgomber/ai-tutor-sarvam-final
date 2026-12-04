@@ -3,38 +3,31 @@ import type { Character, Mood } from '@/types/tutor';
 import { lookFor, shade, type Look, type SceneKind } from './portraitLook';
 
 /**
- * Illustrated stand-in for the parent's video until the avatar provider is wired in: an original,
- * flat-style portrait in a scene that fits the moment. Each character gets a stable look (from
- * their name), blinks and breathes while idle, talks while their line plays, and their face follows
- * the line's mood (calm, worried, upset). All motion stops under prefers-reduced-motion.
+ * The parent as a simple 2D avatar: an original, flat-style portrait in a scene that fits the moment.
+ * Each character gets a stable look (from their name) and their face follows the line's mood (calm,
+ * worried, upset). It does not move: no blinking, breathing or talking mouth (the "Speaking" badge on
+ * the tile shows when the parent's line is playing).
  */
 interface PortraitProps {
   character: Character;
   scene: SceneKind;
   mood: Mood;
-  speaking: boolean;
   /** Short tile (feedback / chat open): frame the face, not the shoulders. */
   tight?: boolean;
-  /** False: the scene only (the 3D parent is drawn on top of it). */
-  person?: boolean;
   /** The call screen's wide tile (v5): the parent drawn larger, head and shoulders. */
   stage?: boolean;
   /** The tall tablet/web tile: head and shoulders filling the frame. */
   tall?: boolean;
 }
 
-export const Portrait = memo(function Portrait({ character, scene, mood, speaking, tight = false, person = true, stage = false, tall = false }: PortraitProps) {
+export const Portrait = memo(function Portrait({ character, scene, mood, tight = false, stage = false, tall = false }: PortraitProps) {
   const look = lookFor(character);
   return (
     <svg viewBox={tall ? '100 28 160 157' : stage ? '0 26 360 172.6' : tight ? '0 24 360 170' : '0 0 360 250'} preserveAspectRatio="xMidYMid slice" className="dim-in-dark size-full" aria-hidden="true" focusable="false">
       <Scene kind={scene} />
-      {person && (
-        <g transform={stage ? 'translate(180 160.3) scale(1.15) translate(-180 -160.3)' : undefined}>
-          <g className={speaking ? 'pt-sway' : 'pt-breathe'}>
-            <Person look={look} mood={mood} speaking={speaking} />
-          </g>
-        </g>
-      )}
+      <g transform={stage ? 'translate(180 160.3) scale(1.15) translate(-180 -160.3)' : undefined}>
+        <Person look={look} mood={mood} />
+      </g>
     </svg>
   );
 });
@@ -45,7 +38,7 @@ export const Face = memo(function Face({ character, className }: { character: Ch
   return (
     <svg viewBox="124 36 112 112" className={className} aria-hidden="true" focusable="false">
       <rect x="124" y="36" width="112" height="112" fill={look.kind === 'coach' ? '#dcecff' : '#d5edff'} />
-      <Person look={look} mood="calm" speaking={false} still />
+      <Person look={look} mood="calm" />
     </svg>
   );
 });
@@ -128,7 +121,7 @@ function Scene({ kind }: { kind: SceneKind }) {
           {[40, 100, 260, 320].map((x) => (
             <g key={x}>
               <ellipse cx={x} cy="198" rx="14" ry="6" fill="#c9733a" />
-              <path d={`M${x} 172 q7 12 0 20 q-7 -8 0 -20`} fill="#ffb627" className="pt-flicker" />
+              <path d={`M${x} 172 q7 12 0 20 q-7 -8 0 -20`} fill="#ffb627" />
             </g>
           ))}
           <rect y="204" width="360" height="46" fill="#f4d7a8" />
@@ -148,7 +141,8 @@ function Scene({ kind }: { kind: SceneKind }) {
   }
 }
 
-function Person({ look, mood, speaking, still = false }: { look: Look; mood: Mood; speaking: boolean; still?: boolean }) {
+/** The parent's figure: a still drawing (no blinking or talking). */
+function Person({ look, mood }: { look: Look; mood: Mood }) {
   const { skin, hair, outfit } = look;
   const skinShade = shade(skin, -0.12);
   const outfitShade = shade(outfit, -0.22);
@@ -229,7 +223,7 @@ function Person({ look, mood, speaking, still = false }: { look: Look; mood: Moo
         <path d={`M189 ${82 - tilt} Q197 ${78} 205 ${82 + tilt}`} />
       </g>
       {/* eyes */}
-      <g className={still ? undefined : 'pt-blink'}>
+      <g>
         <ellipse cx="163" cy="98" rx="5" ry={mood === 'calm' ? 5.5 : 6} fill="#2a1d17" />
         <ellipse cx="197" cy="98" rx="5" ry={mood === 'calm' ? 5.5 : 6} fill="#2a1d17" />
         <circle cx="165" cy="96" r="1.6" fill="#fff" />
@@ -249,11 +243,7 @@ function Person({ look, mood, speaking, still = false }: { look: Look; mood: Moo
       {look.bindi && look.kind === 'woman' && <circle cx="180" cy="75" r="2.6" fill="#c8283a" />}
       {look.moustache && <path d="M166 120 Q180 114 194 120 Q180 124 166 120 Z" fill={hair} />}
       {/* mouth */}
-      {speaking ? (
-        <ellipse cx="180" cy="128" rx="9" ry="6" fill="#7a2e2e" className="pt-talk" />
-      ) : (
-        <path d={mouth} fill="none" stroke="#9a3b3b" strokeWidth="3.5" strokeLinecap="round" />
-      )}
+      <path d={mouth} fill="none" stroke="#9a3b3b" strokeWidth="3.5" strokeLinecap="round" />
     </g>
   );
 }

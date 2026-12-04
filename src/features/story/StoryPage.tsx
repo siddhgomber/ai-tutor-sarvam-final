@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/Button';
 import { HeroCard } from '@/components/ui/Card';
 import { CheckIcon, MicIcon, StopIcon, TrashIcon } from '@/components/ui/Icons';
 import { Snowflake } from '@/components/ui/Snowflake';
-import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { CategoryBadge, HighlightedText, SlipList } from '@/features/conversation/ChatBubbles';
 import { slipsOf } from '@/lib/slips';
 
@@ -223,14 +222,12 @@ function StoryResult({ story, onAgain }: { story: Story; onAgain: () => void }) 
               <h2 className="text-[14px] font-extrabold text-action">{slips.length > 1 ? t.conversation.grammarFixes(slips.length) : t.conversation.grammarFix}</h2>
               {slips.length === 1 && <CategoryBadge category={slips[0]?.category} />}
             </span>
-            {slips.length === 1 && <SpeakerButton text={story.fix.better} speechId={`story-fix:${story.id ?? 0}`} />}
           </div>
           <div className="mt-1.5 rounded-[16px] bg-mist px-3 py-2.5">
             <SlipList
               transcript={story.transcript}
               slips={slips}
               corrected={story.corrected}
-              actions={slips.length > 1 ? (text, key) => <SpeakerButton text={text} speechId={`story-fix:${story.id ?? 0}:${key}`} size="sm" /> : undefined}
             />
           </div>
         </section>
@@ -238,12 +235,7 @@ function StoryResult({ story, onAgain }: { story: Story; onAgain: () => void }) 
       {story.betterLine && (
         <section className="rounded-card bg-aqua p-3.5">
           <h2 className="text-[14px] font-bold text-action">{t.story.nextTime}</h2>
-          <div className="mt-1.5 flex items-center justify-between gap-2">
-            <p className="text-[16px] leading-6 font-bold">“{story.betterLine}”</p>
-            <span className="flex shrink-0 gap-1.5">
-              <SpeakerButton text={story.betterLine} speechId={`story-line:${story.id ?? 0}`} />
-            </span>
-          </div>
+          <p className="mt-1.5 text-[16px] leading-6 font-bold">“{story.betterLine}”</p>
         </section>
       )}
       <Button className="mt-2" onClick={onAgain}>

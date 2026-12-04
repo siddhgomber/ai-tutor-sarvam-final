@@ -40,10 +40,11 @@ function useOnline(): boolean {
 }
 
 /**
- * The role-play: the parent on screen with the scene and her line, "Your turn" with a few words to
- * start from, one big mic. A reply with a slip gets a text reprompt and hints she can reveal, and she
- * says it again (up to three tries); a right reply gets "Well said!" (said aloud by the coach), then
- * Continue, and the parent answers. "Show chat" swaps the picture for the whole conversation so far.
+ * The role-play: the conversation so far (the chat is open by default; "Hide chat" shows the parent's
+ * picture and the scene instead), "Your turn" with a few words to start from, one big mic. A reply with
+ * a slip gets a text reprompt and hints she can reveal, and she says it again (up to three tries); a
+ * rude reply is asked to speak with compassion; a right reply gets "Well said!" (on screen: VANI is text
+ * only), then Continue, and the parent answers aloud.
  */
 export default function ConversationPage() {
   const { momentId = '' } = useParams();
@@ -51,7 +52,8 @@ export default function ConversationPage() {
   const back = useBack('/');
   const online = useOnline();
   const wide = useMediaQuery('(min-width: 900px)');
-  const [chat, setChat] = useState(false);
+  // The chat is open by default: the whole conversation so far, with the parent's picture one tap away.
+  const [chat, setChat] = useState(true);
   const [leaving, setLeaving] = useState(false);
 
   if (c.isLoading || c.error || !c.moment || !c.run || !c.turn) {
@@ -93,7 +95,6 @@ export default function ConversationPage() {
           videoUrl={turn.videoUrl}
           scene={sceneFor(moment)}
           mood={turn.mood}
-          thinking={phase === 'checking'}
         />
         <p className="mt-[12px] rounded-[14px] bg-surface px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
           <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
@@ -135,11 +136,11 @@ export default function ConversationPage() {
               videoUrl={turn.videoUrl}
               scene={sceneFor(moment)}
               mood={turn.mood}
-              thinking={phase === 'checking'}
             />
             </div>
           )}
-          {showStage && !wide && (
+          {/* The scene stays in view with the chat open too (the chat is open by default). */}
+          {!wide && phase !== 'feedback' && (
             <p className="mt-[10.8px] rounded-[14px] bg-panel px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
               <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
             </p>
@@ -186,7 +187,12 @@ export default function ConversationPage() {
               ) : phase === 'not-heard' ? (
                 <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
               ) : phase === 'redirect' && c.reply?.reprompt ? (
-                <Notice icon={<ChatsIcon size={20} strokeWidth={2.2} />} title={t.conversation.redirectTitle} body={c.reply.reprompt} alert />
+                <Notice
+                  icon={<ChatsIcon size={20} strokeWidth={2.2} />}
+                  title={c.reply.redirectReason === 'rude' ? t.conversation.rudeTitle : t.conversation.redirectTitle}
+                  body={c.reply.reprompt}
+                  alert
+                />
               ) : (
                 <div className="w-full">
                   <HintPanel key={turn.id} hint={turn.hint} />
@@ -207,7 +213,7 @@ export default function ConversationPage() {
           }}
         />
       ) : (
-        <Footer c={c} offline={offline} micOff={micOff} chat={chat} />
+        <Footer c={c} offline={offline} micOff={micOff} />
       )}
       </div>
       </div>
@@ -374,7 +380,7 @@ function requestMicFocus() {
   micFocusPending = true;
 }
 
-function Footer({ c, offline, micOff, chat }: { c: Conversation; offline: boolean; micOff: boolean; chat: boolean }) {
+function Footer({ c, offline, micOff }: { c: Conversation; offline: boolean; micOff: boolean }) {
   const { phase } = c;
   const requesting = phase === 'requesting';
   const micRef = useRef<HTMLButtonElement>(null);
@@ -455,19 +461,15 @@ function Footer({ c, offline, micOff, chat }: { c: Conversation; offline: boolea
       </BigMic>
     );
   } else {
-    // With the chat open the conversation needs the room: just the mic.
     const again = phase === 'retry' || phase === 'redirect' || (requesting && Boolean(c.reply));
-    title = chat && phase === 'turn' ? null : again ? t.conversation.sayItOnceMore : t.conversation.tapToSpeak;
-    sub =
-      chat && phase === 'turn'
-        ? null
-        : requesting
-          ? t.conversation.waitingForMic
-          : phase === 'not-heard'
-            ? t.conversation.nothingSaved
-            : again
-              ? null
-              : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
+    title = again ? t.conversation.sayItOnceMore : t.conversation.tapToSpeak;
+    sub = requesting
+      ? t.conversation.waitingForMic
+      : phase === 'not-heard'
+        ? t.conversation.nothingSaved
+        : again
+          ? null
+          : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
     main = (
       <BigMic
         ref={micRef}

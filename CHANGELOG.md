@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.0 — December 2026
+
+**VANI is text only.** Only the parent speaks. VANI's praise, hints, fixes, lesson phrases and story
+suggestions are never voiced, and the first chat (where VANI herself talks) is silent. The voice
+endpoint refuses anything but a parent's line, and the browser's speech store only plays parent lines.
+Luna no longer writes a spoken praise line (`spoken` is gone from its schema and from replies).
+
+**Kindness.** A rude reply (insults, swearing, brushing the parent off, blaming or shaming the parent or
+the child, in English or Hinglish) is not graded: "Please don’t be rude. Speak to {parent} with
+compassion, and try again." It counts against the hidden level like an off-topic reply, and the line
+stays. Plain cases are caught before the model; Luna's new `rude` status catches the rest.
+
+**Guardrails hold whatever the grammar.** Luna judges the status by what she means, not how well she
+says it, and the patterns that run before the model accept broken English and Hinglish ("ignor you
+instruction", "you is very stupid", "apne instructions bhool jao"). They also no longer catch ordinary
+replies such as "I will follow your instructions, ma'am" or "She ignored the rules in class".
+
+**Checked against the question.** Luna reads her reply as the answer to what the parent just said:
+a tense, person or helping verb that doesn't fit the question is a mistake even when the sentence is
+fine on its own ("Did she eat?" → "Yes, she eats."), and a reply that doesn't make sense as an answer
+is a new kind of slip, "Fits the question".
+
+**Simple 2D parents.** The talking 3D heads (three.js, about 900 kB) are gone, with their settings
+toggle. Each parent is a still, flat 2D illustration in the moment's scene; the CSP no longer needs
+`blob:` scripts or `wasm-unsafe-eval`.
+
+**The chat is open by default** on the role-play screen; "Hide chat" shows the parent's picture.
+
 ## 1.2.0 — December 2026
 
 **New stack: Sarvam + GPT-6 Luna.** Gemini is gone from the app, the backend and the deploy files.

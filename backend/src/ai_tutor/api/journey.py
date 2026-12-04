@@ -207,8 +207,8 @@ async def _voice(request: Request, db: DB, learner: Learner, text: str) -> Respo
     responses={**AUDIO_RESPONSES, 204: {"description": "Voice is switched off on this server"}},
 )
 async def voice(body: VoiceIn, request: Request, db: DB, learner: CurrentLearner) -> Response:
-    """A line the app shows (parent line, model reply, lesson phrase, her fixes, the coach's praise and the
-    parent's adaptive reply) in Sarvam Bulbul's voice, English only. Anything else is refused.
+    """A parent's line the app shows (a published line, or the parent's adaptive reply) in Sarvam Bulbul's
+    voice, English only. Anything else is refused: VANI herself communicates through text only.
 
     204 = voice is switched off on this server (offline mode): the browser uses its own voice.
     """

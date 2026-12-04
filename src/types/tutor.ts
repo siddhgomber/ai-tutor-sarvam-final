@@ -108,7 +108,7 @@ export type Feedback = z.infer<typeof FeedbackSchema>;
  * - `not_heard` nothing usable was said (nothing stored)
  * - `redirect`  not a reply to the parent: a text asks her to reply to the parent again
  * - `retry`     a grammar slip: she tries the same line again (text reprompt + hints; nothing spoken)
- * - `next`      no slip: the coach praises her aloud and the parent says the next line
+ * - `next`      no slip: "Well said!" on screen (VANI is text only) and the parent says the next line
  * - `moved_on`  the third try still had a slip: the answer is shown and the conversation moves on
  */
 export const ReplyOutcomeSchema = z.enum(['not_heard', 'redirect', 'retry', 'next', 'moved_on']);
@@ -128,6 +128,8 @@ const replyShape = {
   outcome: z.optional(ReplyOutcomeSchema),
   /** Text only, never spoken ("Almost! Have another go…"). */
   reprompt: z.optional(z.nullable(z.string())),
+  /** redirect only: rude (asked to speak with compassion) or off_topic (asked to reply to the parent). */
+  redirectReason: z.optional(z.nullable(z.enum(['off_topic', 'rude']))),
   mistakesCount: z.optional(z.int()),
   triesLeft: z.optional(z.int()),
   /** Hints on this line (retry only): how many she may reveal, how many she has, and their texts. */
@@ -136,8 +138,6 @@ const replyShape = {
   hints: z.optional(z.array(z.string())),
   /** moved_on: her reply with every slip fixed. */
   answer: z.optional(z.nullable(z.string())),
-  /** The coach's praise, said aloud (next only). */
-  spoken: z.optional(z.nullable(z.string())),
   /** The parent's next line, said aloud (next and moved_on). */
   followUp: z.optional(z.nullable(z.string())),
 };

@@ -11,8 +11,7 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Confetti } from '@/components/ui/Confetti';
 import { CheckIcon } from '@/components/ui/Icons';
-import { SpeakerButton } from '@/components/ui/SpeakerButton';
-import { CategoryBadge, HighlightedText, ListenPill, SaidTry } from '@/features/conversation/ChatBubbles';
+import { CategoryBadge, HighlightedText, SaidTry } from '@/features/conversation/ChatBubbles';
 import { Face } from '@/features/conversation/Portrait';
 import { slipsOf } from '@/lib/slips';
 import type { JustFinishedState } from '@/features/conversation/useConversation';
@@ -220,9 +219,6 @@ function PractiseList({ summary }: { summary: Summary }) {
               <div aria-hidden="true" className="mt-[10px]">
                 <SaidTry transcript={slip.transcript} fix={slip} tip={slip.tip} condensed={slips.length > 1} summary />
               </div>
-              <div className="mt-[12px] flex items-center gap-2">
-                <ListenPill text={slip.better} speechId={`summary:${slip.key}`} />
-              </div>
             </li>
           ))}
           {together.map((item) => (
@@ -231,9 +227,6 @@ function PractiseList({ summary }: { summary: Summary }) {
                 <p className="text-[12.5px] font-bold tracking-wide text-ok uppercase">{t.conversation.allTogether}</p>
                 <p className="text-[16px] leading-snug font-bold">{item.corrected}</p>
               </div>
-              <span className="flex shrink-0 flex-col gap-1.5">
-                <SpeakerButton text={item.corrected ?? ''} speechId={`summary:${item.turnId}:together`} />
-              </span>
             </li>
           ))}
         </ol>

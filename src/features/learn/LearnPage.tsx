@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 import { t } from '@/i18n';
 import { useMoment } from '@/hooks/queries';
@@ -10,9 +9,6 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
 import { HeroCard } from '@/components/ui/Card';
 import { Pill } from '@/components/ui/Pill';
-import { SpeakerButton } from '@/components/ui/SpeakerButton';
-import { lookFor } from '@/features/conversation/portraitLook';
-import { preloadAvatar } from '@/features/conversation/preloadAvatar';
 import type { StartState } from '@/features/conversation/useConversation';
 
 /** The "Hear → Learn" steps before the role-play (FR-8, FR-12): key phrases to hear and save, one tip. */
@@ -22,12 +18,6 @@ export default function LearnPage() {
   const quick = useLocationState<StartState>()?.quick === true;
   const navigate = useNavigate();
   const back = useBack('/');
-  const character = moment.data?.character;
-  // While she reads the phrases, fetch the 3D parent so the role-play opens with it ready.
-  useEffect(() => {
-    const kind = character ? lookFor(character).kind : 'coach';
-    if (kind !== 'coach') preloadAvatar(kind === 'man');
-  }, [character]);
   const start = () => void navigate(`/moments/${momentId}`, { replace: true, state: quick ? ({ quick: true } satisfies StartState) : undefined });
 
   if (moment.data && !moment.data.lesson) return <Navigate to={`/moments/${momentId}`} replace state={quick ? { quick: true } : undefined} />;
@@ -51,13 +41,12 @@ export default function LearnPage() {
 
             <h3 className="mt-5 text-[16px] font-bold">{t.learn.keyPhrases}</h3>
             <ul className="mt-2 space-y-2.5">
-              {moment.data.lesson.phrases.map((p, i) => (
+              {moment.data.lesson.phrases.map((p) => (
                 <li key={p.text} className="flex items-center gap-3 rounded-card border border-line px-4 py-3">
                   <div className="min-w-0 flex-1">
                     {p.note && <p className="text-[12.5px] font-bold tracking-wide text-action uppercase">{p.note}</p>}
                     <p className="text-[16px] leading-6 font-semibold">“{p.text}”</p>
                   </div>
-                  <SpeakerButton text={p.text} speechId={`lesson:${momentId}:${i}`} />
                 </li>
               ))}
             </ul>

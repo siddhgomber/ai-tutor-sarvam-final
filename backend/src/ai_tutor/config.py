@@ -53,10 +53,9 @@ class Settings(BaseSettings):
     # verbatim keeps her filler words and real mistakes; "transcribe" would tidy them away.
     sarvam_stt_mode: Literal["verbatim", "transcribe", "codemix", "translit"] = "verbatim"
     sarvam_tts_model: str = "bulbul:v4-flash"
-    voice_enabled: bool = True  # parent/coach lines spoken by Bulbul (else the browser's voice)
+    voice_enabled: bool = True  # parent lines spoken by Bulbul (else the browser's voice); VANI is text only
     parent_voice: str = "roopa_en_conversational"  # mothers and other parents
     parent_voice_male: str = "dev_en_conversational"  # fathers, "Mr. …" (from the character's name or role)
-    coach_voice: str = "ritu_en_edtech"  # VANI, and the teacher's model answers
     voice_pace: float = Field(default=1.0, ge=0.5, le=2.0)
     voice_cache_dir: Path = BACKEND_DIR / "data" / "voice"
     voice_prewarm: bool = True  # record every published sentence in the background at startup

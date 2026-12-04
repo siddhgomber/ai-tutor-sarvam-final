@@ -40,7 +40,6 @@ export interface StartState {
 type CaptureMode = 'live' | 'upload';
 
 const parentSpeechId = (turnId: string) => `parent:${turnId}`;
-const coachSpeechId = (turnId: string) => `coach:${turnId}`;
 const RESEND_DELAY_MS = 1500;
 
 /** What the parent says for line `index` of a run: her adaptive reply after the line before, else the script. */
@@ -62,7 +61,6 @@ export function useConversation(momentId: MomentId) {
   const revealHint = useRevealHint(momentId);
   const speak = useSpeech((s) => s.speak);
   const stopSpeech = useSpeech((s) => s.stop);
-  const speakingId = useSpeech((s) => s.speakingId);
   const quick = useLocationState<StartState>()?.quick === true;
 
   const [phase, setPhase] = useState<ConversationPhase>('turn');
@@ -114,42 +112,31 @@ export function useConversation(momentId: MomentId) {
     }
   }, [run, turn, phase]);
 
-  // Fetch the voice ahead of time: this line and its model reply now, the parent's next line and the
-  // praise as soon as a reply comes back.
+  // Only the parent speaks (VANI is text only, and the first chat is VANI herself): fetch the parent's
+  // voice ahead of time, this line now and the parent's next line as soon as a reply comes back.
+  const voiced = !isBaseline;
   useEffect(() => {
-    prefetchVoice(parentLine);
-    if (turn?.hint.kind === 'sentence') prefetchVoice(turn.hint.text);
-  }, [turn, parentLine]);
+    if (voiced) prefetchVoice(parentLine);
+  }, [voiced, parentLine]);
   useEffect(() => {
-    if (phase !== 'feedback') return;
-    prefetchVoice(reply?.followUp);
-    prefetchVoice(reply?.feedback.fix?.better);
-  }, [phase, reply]);
+    if (voiced && phase === 'feedback') prefetchVoice(reply?.followUp);
+  }, [voiced, phase, reply]);
 
   // The parent says each new line once, automatically — but only after the user has interacted
   // with the page (browsers block un-prompted audio; on a cold load "Hear Again" plays it).
   const spokenTurn = useRef<string | null>(null);
   useEffect(() => {
-    if (!turn || phase !== 'turn' || spokenTurn.current === turn.id) return;
+    if (!voiced || !turn || phase !== 'turn' || spokenTurn.current === turn.id) return;
     spokenTurn.current = turn.id;
     if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     speak(parentLine, parentSpeechId(turn.id));
-  }, [turn, phase, speak, parentLine]);
-
-  // After the last line the parent says goodbye right after the coach's praise (there is no next line).
-  const afterPraise = useRef<{ text: string; id: string } | null>(null);
-  useEffect(() => {
-    if (speakingId !== null || !afterPraise.current) return;
-    const next = afterPraise.current;
-    afterPraise.current = null;
-    speak(next.text, next.id);
-  }, [speakingId, speak]);
+  }, [voiced, turn, phase, speak, parentLine]);
 
   useEffect(() => () => stopSpeech(), [stopSpeech]);
 
   const hearAgain = useCallback(() => {
-    if (turn) speak(parentLine, parentSpeechId(turn.id));
-  }, [turn, speak, parentLine]);
+    if (voiced && turn) speak(parentLine, parentSpeechId(turn.id));
+  }, [voiced, turn, speak, parentLine]);
 
   /** Show the run as the server has it now, and go to its next line (or the end). */
   const moveOn = useCallback(
@@ -198,14 +185,8 @@ export function useConversation(momentId: MomentId) {
       setPendingRun(r.run ?? null);
       buzz(outcome === 'next' ? [14, 60, 14] : 12);
       setPhase('feedback');
-      const id = r.turnId;
-      const goodbye = r.run?.completed && r.followUp ? { text: r.followUp, id: parentSpeechId(id) } : null;
-      if (r.spoken) {
-        afterPraise.current = goodbye;
-        speak(r.spoken, coachSpeechId(id));
-      } else if (goodbye) {
-        speak(goodbye.text, goodbye.id);
-      }
+      // After the last line the parent says goodbye (there is no next line to say it with).
+      if (r.run?.completed && r.followUp) speak(r.followUp, parentSpeechId(r.turnId));
     },
     [applyReply, applyRun, isBaseline, moveOn, speak],
   );
@@ -312,7 +293,6 @@ export function useConversation(momentId: MomentId) {
 
   const goOn = useCallback(() => {
     stopSpeech();
-    afterPraise.current = null;
     if (pendingRun) return moveOn(pendingRun);
     resync();
   }, [moveOn, pendingRun, resync, stopSpeech]);
