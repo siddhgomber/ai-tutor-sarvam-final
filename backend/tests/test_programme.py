@@ -180,8 +180,8 @@ def test_story_removes_names_coaches_and_counts_as_practice(app_client: TestClie
     ).json()
     assert story["heard"] is True and "Rohan" not in story["transcript"]
     assert story["fix"]["wrong"] == "he eat" and story["tip"] and story["betterLine"]
-    # Her better line can be heard aloud; any other text can't.
-    assert app_client.post("/api/tutor/voice", json={"text": story["betterLine"]}, headers=CSRF).status_code == 200
+    # VANI's suggestions are text only: never voiced.
+    assert app_client.post("/api/tutor/voice", json={"text": story["betterLine"]}, headers=CSRF).status_code == 404
     assert app_client.post("/api/tutor/voice", json={"text": "Anything at all"}, headers=CSRF).status_code == 404
     assert app_client.get("/api/tutor/home").json()["programme"]["daysPractised"] == 1
     assert len(app_client.get("/api/tutor/stories").json()) == 1

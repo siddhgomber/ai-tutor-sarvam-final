@@ -19,10 +19,8 @@ from ..models import (
     LearnerProfile,
     MomentLevel,
     PracticeDay,
-    Reply,
     Run,
     Story,
-    shown_reply,
 )
 from ..schemas import (
     CertificateOut,
@@ -163,47 +161,6 @@ async def delete_my_data(db: AsyncSession, learner: Learner) -> None:
     await groups.leave(db, learner)  # her snowflakes are gone too, so she leaves her group
     learner.certificate_earned_at = None
     await db.flush()
-
-
-# ---- what may be spoken -------------------------------------------------------------------------
-
-
-async def allowed_source(db: AsyncSession, learner: Learner, text: str) -> str | None:
-    """Lines the app shows this learner: model replies and lesson phrases, her own fixes and story
-    lines. Anything else is refused, so the voice can't be used for arbitrary text."""
-    for m in await published_moments(db):
-        for t in m.turns:
-            if text == t.hint_text or text in (t.hint_options or []):
-                return "hint"
-        for phrase in (m.lesson or {}).get("phrases", []):
-            if text == phrase.get("text"):
-                return "lesson"
-    if await db.scalar(
-        select(Reply.id).join(Run).where(Run.learner_id == learner.id, shown_reply(), Reply.fix_better == text).limit(1)
-    ):
-        return "fix"
-    if await db.scalar(
-        select(Story.id)
-        .where(Story.learner_id == learner.id, (Story.fix_better == text) | (Story.better_line == text))
-        .limit(1)
-    ):
-        return "story"
-    # The other slips and "All together" lines (JSON, so checked here; only replies with a fix have them).
-    replies = await db.execute(
-        select(Reply.more_fixes, Reply.corrected)
-        .join(Run)
-        .where(Run.learner_id == learner.id, shown_reply(), Reply.fix_better.is_not(None))
-    )
-    for more, corrected in replies:
-        if text == corrected or any(m.better == text for m in slips_of(more)):
-            return "fix"
-    stories = await db.execute(
-        select(Story.more_fixes, Story.corrected).where(Story.learner_id == learner.id, Story.fix_better.is_not(None))
-    )
-    for more, corrected in stories:
-        if text == corrected or any(m.better == text for m in slips_of(more)):
-            return "story"
-    return None
 
 
 # ---- stories -------------------------------------------------------------------------------------

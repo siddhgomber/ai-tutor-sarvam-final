@@ -128,6 +128,8 @@ class ReplyOut(Camel):
     improved: list[str] = []
     outcome: ReplyOutcome = "next"
     reprompt: str | None = None  # text only, never spoken ("Almost! Have another go…")
+    # redirect only: "rude" (asked to speak with compassion) or "off_topic" (asked to reply to the parent)
+    redirect_reason: Literal["off_topic", "rude"] | None = None
     mistakes_count: int = 0
     tries_left: int = 0
     # Hints on this line (retry only): how many she may reveal, how many she has, and their texts.
@@ -135,7 +137,6 @@ class ReplyOut(Camel):
     hints_used: int = 0
     hints: list[str] = []
     answer: str | None = None  # moved_on: her reply with every slip fixed
-    spoken: str | None = None  # the coach's praise, said aloud (next only)
     follow_up: str | None = None  # the parent's next line, said aloud (next and moved_on)
     # The run after this reply (heard replies). The app shows it once she taps Continue.
     run: RunOut | None = None

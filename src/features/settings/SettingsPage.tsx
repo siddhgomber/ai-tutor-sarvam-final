@@ -6,11 +6,10 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
-import { ConfirmDialog, Section, Toggle } from '@/components/ui/Controls';
+import { ConfirmDialog, Section } from '@/components/ui/Controls';
 import { LockIcon } from '@/components/ui/Icons';
 import { cn } from '@/lib/cn';
 import { onThemeChange, setThemePref, themePref, type ThemePref } from '@/lib/theme';
-import { avatar3dPref, canDraw3d, setAvatar3dPref } from '@/lib/avatar3d';
 
 /** Her preferences (FR-2, FR-31), the privacy promises, and delete my data (FR-39). */
 export default function SettingsPage() {
@@ -123,7 +122,6 @@ export default function SettingsPage() {
 
             <Section title={t.settings.appearance}>
               <Appearance />
-              {canDraw3d() && <Avatar3dToggle />}
             </Section>
 
             <Section title={t.settings.deleteTitle}>
@@ -206,19 +204,3 @@ function Appearance() {
   );
 }
 
-function Avatar3dToggle() {
-  const [on, setOn] = useState(avatar3dPref);
-  return (
-    <div className="mt-2 border-t border-line">
-      <Toggle
-        label={t.settings.avatar3d}
-        help={t.settings.avatar3dHelp}
-        checked={on}
-        onChange={(next) => {
-          setAvatar3dPref(next);
-          setOn(next);
-        }}
-      />
-    </div>
-  );
-}

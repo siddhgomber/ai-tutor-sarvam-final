@@ -39,7 +39,7 @@ async def run(settings: Settings, save: Path | None = None) -> int:
         return 1
     print(
         f"stt={settings.sarvam_stt_model} ({settings.sarvam_stt_mode}) tts={settings.sarvam_tts_model} "
-        f"voices={settings.parent_voice}/{settings.coach_voice} checker={settings.openai_eval_model} "
+        f"voices={settings.parent_voice}/{settings.parent_voice_male} checker={settings.openai_eval_model} "
         f"openai_keys={len(pool)}"
     )
 
@@ -48,7 +48,8 @@ async def run(settings: Settings, save: Path | None = None) -> int:
     parent = await synth.synthesize(PARENT_LINE, VoiceProfile(settings.parent_voice))
     print(f"voice: parent line, {duration_ms(parent, VOICE_RATE)} ms of audio in {time.perf_counter() - t0:.1f}s")
     t0 = time.perf_counter()
-    teacher = await synth.synthesize(TEACHER_REPLY, VoiceProfile(settings.coach_voice))
+    # A stand-in for her voice, to test listening (VANI herself is never voiced in the app).
+    teacher = await synth.synthesize(TEACHER_REPLY, VoiceProfile(settings.parent_voice_male))
     print(f"voice: teacher reply, {duration_ms(teacher, VOICE_RATE)} ms of audio in {time.perf_counter() - t0:.1f}s")
     if save:
         await asyncio.to_thread(save.write_bytes, pcm_to_wav(parent, VOICE_RATE))

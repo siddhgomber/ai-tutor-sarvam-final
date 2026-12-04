@@ -1,56 +1,17 @@
 import { create } from 'zustand';
-import { serverVoiceAvailable, loadVoice, loadVoiceBytes, playBuffer } from './audio/voice';
+import { serverVoiceAvailable, loadVoice, playBuffer } from './audio/voice';
 
 /**
- * "Hear Again", the automatic parent line and the speaker buttons. Lines are spoken in Sarvam Bulbul's
- * native voice (the same voices as the Live tutor, synthesised and cached by the backend); the
+ * The parent's voice: "Hear Again", the automatic parent line and the speaker button on a parent's
+ * bubble. Lines are spoken in Sarvam Bulbul's voice (synthesised and cached by the backend); the
  * browser's own speech synthesis is the fallback (demo build, no keys, Bulbul unavailable).
- * One line plays at a time across the app; `speakingId` tells each button whether it is playing.
- * While a talking 3D avatar is on screen, the parent's lines (`parent:` ids) play through it, so
- * its mouth moves with the words.
+ * Only the parent ever speaks: VANI (the coach) communicates through text alone, so anything whose id
+ * isn't a parent line (`parent:…`) is never voiced. One line plays at a time across the app;
+ * `speakingId` tells each button whether it is playing.
  */
 
-/** Something on screen that plays a parent line itself and lip-syncs to it (the 3D avatar). */
-export interface StageSpeaker {
-  speak: (audio: ArrayBuffer) => Promise<void>;
-  stop: () => void;
-}
-
-let stage: StageSpeaker | null = null;
-let pending: { done: Promise<void>; release: () => void } | null = null;
-const STAGE_WAIT_MS = 3000;
-
-/** Register the avatar that should voice parent lines; returns a function that unregisters it. */
-export function setStageSpeaker(speaker: StageSpeaker): () => void {
-  stage = speaker;
-  pending?.release();
-  return () => {
-    if (stage === speaker) stage = null;
-  };
-}
-
-/**
- * An avatar is loading: parent lines wait for it (up to 3 s) so even the first line is lip-synced.
- * Returns a function to call when it is ready or has given up.
- */
-export function expectStageSpeaker(): () => void {
-  let release: () => void = () => undefined;
-  const done = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const mine = { done, release };
-  pending = mine;
-  return () => {
-    mine.release();
-    if (pending === mine) pending = null;
-  };
-}
-
-function stageWhenReady(): Promise<StageSpeaker | null> {
-  if (stage || !pending) return Promise.resolve(stage);
-  const wait = pending.done;
-  return Promise.race([wait, new Promise((resolve) => setTimeout(resolve, STAGE_WAIT_MS))]).then(() => stage);
-}
+/** Ids of the lines that may be voiced: the parent's. */
+export const PARENT_PREFIX = 'parent:';
 
 interface SpeechState {
   speakingId: string | null;
@@ -97,29 +58,13 @@ export const useSpeech = create<SpeechState>((set, get) => {
     speakingId: null,
     speak: (text, id = text, url) => {
       get().stop();
+      if (!id.startsWith(PARENT_PREFIX)) return; // VANI is text only
       const token = ++playing;
       set({ speakingId: id });
       if (!serverVoiceAvailable() && !url) return speakWithBrowser(text, token);
-      const playHere = () =>
-        loadVoice(text, url)
-          .then((buffer) => {
-            if (token === playing) stopAudio = playBuffer(buffer, () => done(token));
-          })
-          .catch(() => {
-            if (token === playing) speakWithBrowser(text, token);
-          });
-      if (url || !id.startsWith('parent:')) return void playHere();
-      Promise.all([stageWhenReady(), loadVoiceBytes(text)])
-        .then(([speaker, bytes]) => {
-          if (token !== playing) return;
-          if (!speaker) return void playHere();
-          stopAudio = () => speaker.stop();
-          speaker.speak(bytes).then(
-            () => done(token),
-            () => {
-              if (token === playing) void playHere(); // the avatar couldn't play it: plain audio
-            },
-          );
+      loadVoice(text, url)
+        .then((buffer) => {
+          if (token === playing) stopAudio = playBuffer(buffer, () => done(token));
         })
         .catch(() => {
           if (token === playing) speakWithBrowser(text, token);

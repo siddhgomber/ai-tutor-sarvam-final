@@ -37,7 +37,15 @@ from ..schemas import (
 from . import programme as prog
 from . import snowflakes as sf
 from .content import published_moments
-from .evaluator import HINT_TEMPLATES, HISTORY_LINES, Evaluation, EvaluationUnavailable, Evaluator, LineContext
+from .evaluator import (
+    HINT_TEMPLATES,
+    HISTORY_LINES,
+    UNKIND,
+    Evaluation,
+    EvaluationUnavailable,
+    Evaluator,
+    LineContext,
+)
 from .improve import improved_words
 
 # ---- RESPONSELEVEL, retries and hints --------------------------------------------------------------
@@ -69,6 +77,7 @@ RETRY_TEXT = "Almost! Have another go at your reply to {name}."
 LAST_TRY_TEXT = "So close! One more try at your reply to {name}."
 MOVED_ON_TEXT = "Let’s keep going. Here is one way to say it:"
 REDIRECT_TEXT = "Oops, let’s stay in our conversation! Please reply to {name}, just as you would at school."
+RUDE_TEXT = "Please don’t be rude. Speak to {name} with compassion, and try again."
 
 
 def reprompt_for(attempt: int, name: str) -> str:
@@ -160,7 +169,6 @@ def reply_out(r: Reply, previous: Reply | None = None, run: Run | None = None, n
         outcome=r.outcome or "next",  # replies saved before retries existed
         mistakes_count=(1 + len(slips_of(r.more_fixes))) if r.fix_better else 0,
         answer=r.answer if r.outcome == "moved_on" else None,
-        spoken=r.spoken or None if r.outcome == "next" else None,
         follow_up=(r.follow_up or None) if r.outcome in ("next", "moved_on") else None,
     )
     if r.outcome == "moved_on":
@@ -577,7 +585,6 @@ class Journey:
             final = view.latest(t.id)
             if final is not None:
                 history += [("parent", final.parent_line), ("teacher", final.transcript)]
-        spoken = [r.spoken for r in run.replies if r.spoken]
         model_reply = turn.hint_text if turn.hint_kind == "sentence" else " / ".join(turn.hint_options or [])
         lesson = m.lesson or {}
         return LineContext(
@@ -594,7 +601,6 @@ class Journey:
             past_mistakes=await self._past_mistakes(run),
             next_planned_line=turns[i + 1].parent_line if i + 1 < len(turns) else "",
             last_turn=i + 1 >= len(turns),
-            last_spoken=spoken[-1] if spoken else "",
             teacher_ref=self.teacher_ref(),
             try_number=len(view.attempts(turn.id)) + 1,
             adaptive=m.kind != "baseline",
@@ -690,7 +696,9 @@ class Journey:
         return out
 
     async def _redirect(self, m: Moment, run: Run, turn: Turn, result: Evaluation, attempt: int) -> ReplyOut:
-        """Not a reply to the parent: a fixed text asks her to reply to the parent; the line stays."""
+        """Not a reply to the parent: a fixed text asks her to reply to the parent (or, when it was rude or
+        unsafe, to speak with compassion); the line stays and she tries again."""
+        unkind = result.status in UNKIND
         run.response_level = clamp_level(run.response_level + LEVEL_OFF_TOPIC)
         run.redirects += 1
         await self.db.flush()
@@ -701,7 +709,8 @@ class Journey:
             attempt=attempt,
             feedback=Feedback(heard=True, positives=[], fix=None),
             outcome="redirect",
-            reprompt=REDIRECT_TEXT.format(name=m.character_name),
+            reprompt=(RUDE_TEXT if unkind else REDIRECT_TEXT).format(name=m.character_name),
+            redirect_reason="rude" if unkind else "off_topic",
             run=self.to_run(m, run),
         )
 
@@ -754,7 +763,6 @@ class Journey:
             outcome=outcome,
             hints=result.hints if fix else [],
             answer=(result.answer or result.corrected or fix.better) if fix else None,
-            spoken=result.spoken or None if outcome == "next" else None,
             follow_up=result.follow_up or None,
             level=run.response_level,
         )

@@ -2,7 +2,12 @@
 # load balancer) in front for HTTPS — cookies are Secure in production.
 #
 #   docker compose up -d --build    # works with no .env at all: the app makes its own link key
-#   (optional) cp docker.env.example .env  # OPENAI_API_KEYS, SARVAM_API_KEY, POSTGRES_PASSWORD, HOST_API_KEY, ...
+#
+# Keys: the app container reads backend/.env (written by `python run.py --setup-env`), so the
+# OPENAI_API_KEYS and SARVAM_API_KEY you use locally work in Docker too. It also reads .env next to
+# this file (cp docker.env.example .env) for the Docker-only settings: POSTGRES_PASSWORD, HOST_API_KEY…
+# When both files set the same key or checker setting, backend/.env wins (even an empty value there).
+# After changing either file: docker compose up -d --force-recreate app   (a plain restart keeps old values)
 #   (Windows: scripts\docker-check.ps1 builds, starts and smoke-tests the stack)
 #   docker compose exec app python -m ai_tutor create-admin <username>
 #     (or set ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD in .env for the first start)
@@ -31,15 +36,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Keys and checker settings (OPENAI_*, SARVAM_*, EVALUATOR, voices…). Later files win.
+    env_file:
+      - path: ./.env
+        required: false
+      - path: ./backend/.env
+        required: false
+    # These always win over both files (production mode, the database in this stack, Docker-only settings).
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+asyncpg://tutor:${POSTGRES_PASSWORD:-elsa-local-db}@db:5432/tutor
-      EVALUATOR: ${EVALUATOR:-luna}
-      OPENAI_API_KEYS: ${OPENAI_API_KEYS:-}
-      OPENAI_EVAL_MODEL: ${OPENAI_EVAL_MODEL:-gpt-6-luna}
-      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
-      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
-      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v4-flash}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SCHOOL_TIMEZONE: ${SCHOOL_TIMEZONE:-Asia/Kolkata}
       HOST_API_KEY: ${HOST_API_KEY:-}

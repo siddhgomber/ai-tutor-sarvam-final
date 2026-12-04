@@ -36,7 +36,6 @@ def answer(errors: list[GrammarError], corrected: str | None = None) -> Answer:
     return Answer(
         status="on_topic",
         has_mistakes=bool(errors),
-        spoken="",
         follow_up="Okay, ma'am.",
         errors=errors,
         hints=[],
@@ -75,7 +74,7 @@ def test_tidy_keeps_real_distinct_slips_with_clean_categories() -> None:
     ]
     assert 1 + len(result.more_fixes) == MAX_ERRORS
     assert result.corrected == "She will settle quickly. She has a toy."
-    assert len(result.hints) == 3 and result.spoken == ""
+    assert len(result.hints) == 3
     # One slip: no "All together" line (it would repeat the fix), but the answer is her whole reply fixed.
     one = tidy(answer([err("settle", "will settle", "She will settle.")], "She will settle."), "She settle.", CTX)
     assert one.more_fixes == [] and one.corrected is None and one.answer == "She will settle."
