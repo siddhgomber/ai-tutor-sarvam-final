@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ai-tutor:ci .
-      - name: Smoke test (zero config: SQLite fallback, own link key)
+      - name: Smoke test
         run: |
           docker run -d --name elsa -p 8000:8000 -e EVALUATOR=rules ai-tutor:ci
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/ready && break; sleep 2; done
