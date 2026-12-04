@@ -9,10 +9,10 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
-import { CheckIcon, ChevronRightIcon, LockIcon, TrendUpIcon } from '@/components/ui/Icons';
+import { CheckIcon, LockIcon, TrendUpIcon } from '@/components/ui/Icons';
 import { Pill } from '@/components/ui/Pill';
 import { SegmentedProgress } from '@/components/ui/Progress';
-import { currentMomentId, doneCount } from '@/features/journey/journeyState';
+import { doneCount } from '@/features/journey/journeyState';
 import { MomentIcon } from '@/features/journey/MomentIcon';
 import { programmeMoments } from '@/features/journey/path';
 
@@ -25,7 +25,7 @@ export default function ProgressPage() {
   return (
     <Screen>
       <AppHeader title={t.progress.title} onBack={back} />
-      <main className="flex flex-1 flex-col px-[15.4px] pt-[16px] pb-[22px]">
+      <main className="flex flex-1 flex-col px-[15.4px] pt-[12px] pb-[22px]">
         {isPending ? (
           <LoadingBlock />
         ) : error ? (
@@ -35,7 +35,7 @@ export default function ProgressPage() {
         ) : (
           <>
             <ProgressDetails moments={[...data.moments].sort((a, b) => a.order - b.order)} />
-            <Privacy long />
+            <Privacy />
           </>
         )}
       </main>
@@ -55,18 +55,18 @@ function Bar({ results }: { results: boolean[] }) {
   );
 }
 
-function Privacy({ long = false }: { long?: boolean }) {
+function Privacy() {
   return (
     <p className="mx-auto mt-[19px] flex w-fit max-w-full items-start gap-[8px] text-[14.4px] leading-5 font-semibold text-ink">
       <LockIcon size={15} strokeWidth={2.2} className="mt-[2px] shrink-0" />
-      <span>{long ? t.progress.privacyLong : t.progress.privacy}</span>
+      <span>{t.progress.privacyLong}</span>
     </p>
   );
 }
 
 function Hero({ done, total, children }: { done: number; total: number; children: ReactNode }) {
   return (
-    <section className="rounded-[20px] bg-aqua px-[18px] pt-[17.5px] pb-[11.1px]">
+    <section className="rounded-[22px] bg-aqua px-[18px] pt-[17.5px] pb-[13px] shadow-[inset_0_0_0_3.5px_var(--color-hero-line)]">
       <p className="flex items-baseline gap-[10px]">
         <span className="text-[40px] leading-[44px] font-extrabold">{done}</span>
         <span className="text-[17px] font-bold">{t.progress.momentsDone(total)}</span>
@@ -77,34 +77,24 @@ function Hero({ done, total, children }: { done: number; total: number; children
   );
 }
 
+/** Before the first finished moment (S22): the bar, the moment to start, and the ones still locked. */
 function EmptyProgress({ moments }: { moments: MomentProgress[] }) {
   const list = programmeMoments(moments);
-  const startId = currentMomentId(list) ?? list[0]?.id ?? moments[0]?.id ?? '';
-  const start = moments.find((m) => m.id === startId);
   return (
     <>
       <Hero done={0} total={list.length}>
         <p className="mt-[11px] text-[14.3px] leading-5 text-ink-2">{t.progress.emptyBar}</p>
       </Hero>
-      <div className="mt-[39px] flex justify-center gap-[10px]">
+      <h2 className="mt-[21px] text-[18.5px] leading-7 font-extrabold">{t.progress.yourMoments}</h2>
+      <ul className="mt-[7.9px] flex flex-col gap-[12.3px]">
         {list.map((m) => (
-          <MomentIcon key={m.id} icon={m.icon} size={52} />
+          <MomentCard key={m.id} moment={m} />
         ))}
-      </div>
-      <h2 className="mt-[25px] text-center text-[24px] font-bold">{t.progress.emptyTitle}</h2>
-      <p className="mx-auto mt-[5px] max-w-[340px] text-center text-[15.4px] leading-[22.3px] text-ink-2">{t.progress.emptyBody}</p>
-      <ButtonLink to={`/moments/${startId}/learn`} block className="mx-[7.7px] mt-[22px] h-[53.8px] w-auto gap-[20px] text-[16.4px]">
-        {start ? t.progress.startMoment(shortTitle(start.title)) : t.progress.startPractising}
-        <ChevronRightIcon size={18} />
-      </ButtonLink>
-      <div className="flex-1" />
+      </ul>
       <Privacy />
     </>
   );
 }
-
-/** "Morning Greeting at Drop-off" → "Morning Greeting" for a button. */
-const shortTitle = (title: string) => title.split(/\s+at\s+/i)[0] ?? title;
 
 function ProgressDetails({ moments }: { moments: MomentProgress[] }) {
   const list = programmeMoments(moments);
@@ -179,11 +169,8 @@ const MomentCard = memo(function MomentCard({ moment: m }: { moment: MomentProgr
     <Pill tone="sky" className="h-[30px] shrink-0 bg-action-wash-2 px-[12px] py-0 text-[14px] text-action">
       {t.progress.inProgressPill}
     </Pill>
-  ) : (
-    <Pill tone="mist" className="shrink-0 px-3 py-1 text-[14px]">
-      {t.progress.notStarted}
-    </Pill>
-  );
+  ) : null;
+  const fresh = !finished && !going;
 
   const compared = m.firstTry && m.latest && m.timesPractised > 1;
   return (
@@ -192,10 +179,19 @@ const MomentCard = memo(function MomentCard({ moment: m }: { moment: MomentProgr
         <MomentIcon icon={m.icon} size={40} />
         <div className="min-w-0 flex-1">
           <h3 className="text-[16.1px] leading-[20.1px] font-bold">{m.title}</h3>
-          {attempts > 0 && <p className="mt-[1px] text-[14px] leading-5 text-ink-2">{t.progress.attempts(attempts)}</p>}
+          {attempts > 0 ? (
+            <p className="mt-[1px] text-[14px] leading-5 text-ink-2">{t.progress.attempts(attempts)}</p>
+          ) : (
+            fresh && <p className="mt-[1px] text-[14px] leading-5 font-semibold text-ink-2">{t.progress.notStarted}</p>
+          )}
         </div>
         {pill}
       </div>
+      {fresh && (
+        <ButtonLink to={`/moments/${m.id}/learn`} block className="mt-[10px] mb-[3px] h-[40px] text-[16px] font-bold" aria-label={t.progress.startThisA11y(m.title)}>
+          {t.progress.startThis}
+        </ButtonLink>
+      )}
       {m.firstTry && (
         <div className="mt-[5.8px] space-y-[6px]">
           <AttemptRow label={t.progress.firstAttempt} results={m.firstTry} />

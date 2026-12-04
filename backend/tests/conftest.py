@@ -109,13 +109,12 @@ def admin(client: TestClient, settings: Settings) -> TestClient:
 def play_through(
     client: TestClient, moment_id: str, transcripts: dict[int, str] | None = None, quick: bool = False
 ) -> None:
+    """Reply to every line until the run is complete. A reply with a slip is tried again (up to three
+    tries, then the conversation moves on by itself), just as in the app."""
     run = client.post(f"/api/tutor/moments/{moment_id}/run", json={"quick": quick}, headers=CSRF).json()
-    moment = client.get(f"/api/tutor/moments/{moment_id}").json()
-    turns = {t["id"]: t for t in moment["turns"]}
     while not run["completed"]:
         i = run["turnIndex"]
-        turn = turns[run["turnIds"][i]]
-        data = {"turn_id": turn["id"]}
+        data = {"turn_id": run["turnIds"][i]}
         files = None
         if transcripts and i in transcripts:
             data["transcript"] = transcripts[i]
@@ -123,4 +122,6 @@ def play_through(
             files = {"audio": ("reply.webm", b"fake-audio", "audio/webm")}
         r = client.post(f"/api/tutor/moments/{moment_id}/replies", data=data, files=files, headers=CSRF)
         assert r.status_code == 200, r.text
-        run = client.post(f"/api/tutor/moments/{moment_id}/advance", headers=CSRF).json()
+        body = r.json()
+        assert body["outcome"] in ("retry", "next", "moved_on"), body
+        run = body["run"]

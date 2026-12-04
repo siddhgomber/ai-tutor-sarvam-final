@@ -52,29 +52,30 @@ def test_snowflakes_count_effort_not_accuracy(client: TestClient) -> None:
     # The first chat isn't a programme day, so no daily bonus yet.
     assert summary["snowflakes"]["week"] == sf.FINISHED
 
-    # "Say it again" earns a little more; a wrong answer earns exactly the same as a right one.
+    # Trying a line again earns a little more; a wrong answer earns exactly the same as a right one.
+    good = {i: "Thank you ma'am, I will check today itself." for i in range(10)}
     run = client.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     turn = run["turnIds"][0]
-    for text in ("i am fine", "I'm fine, thank you."):
+    for text in ("Don't worry, she settle quickly.", "Don't worry, she will settle in quickly."):
         r = client.post(
             "/api/tutor/moments/morning-greeting/replies", data={"turn_id": turn, "transcript": text}, headers=CSRF
         )
         assert r.status_code == 200, r.text
-    play_through(client, "morning-greeting")  # answers line 1 a third time, then the rest
+    play_through(client, "morning-greeting", good)  # one try again on line 1, the rest right first time
     summary = client.get("/api/tutor/moments/morning-greeting/summary").json()
     assert summary["snowflakes"]["items"] == [
         {"kind": "finished", "amount": sf.FINISHED},
-        {"kind": "again", "amount": 2 * sf.AGAIN},
+        {"kind": "again", "amount": sf.AGAIN},
     ]
     # Her first programme practice today adds the daily bonus to her week.
-    assert summary["snowflakes"]["week"] == sf.FINISHED * 2 + 2 * sf.AGAIN + sf.DAILY
+    assert summary["snowflakes"]["week"] == sf.FINISHED * 2 + sf.AGAIN + sf.DAILY
 
     r = client.post(
         "/api/tutor/stories", data={"transcript": "A mother asked about the picnic and I explained."}, headers=CSRF
     )
     assert r.json()["snowflakes"] == sf.STORY
 
-    expected = sf.FINISHED * 2 + 2 * sf.AGAIN + sf.STORY + sf.DAILY
+    expected = sf.FINISHED * 2 + sf.AGAIN + sf.STORY + sf.DAILY
     assert client.get("/api/tutor/home").json()["snowflakes"] == {"total": expected, "week": expected}
 
     # Deleting her data resets them.
@@ -91,7 +92,7 @@ def test_create_join_and_see_each_other_by_name(client: TestClient) -> None:
     assert g["name"] == "Sunflower Room" and g["createdByMe"] and g["maxMembers"] == 5
     assert len(g["code"]) == 6 and g["weekGoal"] == 50
     code = g["code"]
-    play_through(client, "morning-greeting")
+    play_through(client, "morning-greeting", {i: "Thank you ma'am, I will check today itself." for i in range(5)})
 
     enter(client, "meera", "Meera Iyer")
     r = client.post("/api/tutor/group/join", json={"code": f" {code.lower()[:3]}-{code.lower()[3:]} "}, headers=CSRF)

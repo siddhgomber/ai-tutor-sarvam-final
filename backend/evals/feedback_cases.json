@@ -1,5 +1,5 @@
 {
-  "about": "Feedback-quality eval set for ELSA. Each case is a teacher reply to a real line from content/moments.json. Several slips per reply are expected since 2026-11-24 (slips_min/slips_max, categories_all, corrected_has, each_one_change). `expect` lists what a good coach must do; run with `python -m evals.run_feedback_eval`.",
+  "about": "Feedback-quality eval set for VANI. Each case is a teacher reply to a real line from content/moments.json. Several slips per reply are expected since 2026-11-24 (slips_min/slips_max, categories_all, corrected_has, each_one_change). `expect` lists what a good coach must do; run with `python -m evals.run_feedback_eval`.",
   "cases": [
     {
       "id": "future-will",

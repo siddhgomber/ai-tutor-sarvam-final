@@ -1,4 +1,4 @@
-"""The ELSA MVP features: programme days, streak, hidden levels, onboarding, baseline,
+"""The VANI MVP features: programme days, streak, hidden levels, onboarding, baseline,
 "Tell me what happened", certificate, transcripts-only storage, delete my data and the nudge feed."""
 
 from __future__ import annotations

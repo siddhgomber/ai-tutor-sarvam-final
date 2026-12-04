@@ -1,7 +1,7 @@
 [project]
 name = "ai-tutor-backend"
 version = "1.1.0"
-description = "AI Tutor speaking-practice backend: journey API, Gemini evaluation, reports and admin console API"
+description = "AI Tutor speaking-practice backend: journey API, Sarvam + GPT-6 Luna checking, reports and admin console API"
 requires-python = ">=3.10"
 dependencies = [
   "fastapi>=0.115",
@@ -14,7 +14,9 @@ dependencies = [
   "python-dotenv>=1.0",
   "python-multipart>=0.0.9",
   "structlog>=24.1",
-  "google-genai>=2.3",  # 3.x needs Python 3.11+
+  "openai>=3.63,<4",  # GPT-6 Luna (Responses API) and moderation
+  "sarvamai>=0.1.50,<0.2",  # Saaras v4 (speech to text) and Bulbul v4 Flash (voice)
+  "websockets>=13",  # Saaras v4 streaming
   "tzdata>=2024.1",
 ]
 
@@ -40,7 +42,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["src"]
-filterwarnings = ["ignore::DeprecationWarning:google.*"]
+filterwarnings = ["ignore::DeprecationWarning:websockets.*"]
 
 [tool.ruff]
 line-length = 120
@@ -56,6 +58,7 @@ ignore = ["S101", "B008", "RUF001", "RUF002", "RUF003"]
 "src/ai_tutor/cli.py" = ["T201"]  # a CLI talks on stdout
 "src/ai_tutor/services/audio_check.py" = ["T201"]  # CLI self-test output
 "alembic/**" = ["E501"]
+"src/ai_tutor/services/evaluator.py" = ["E501"]  # the prompt's worked example is one JSON object per line
 
 [tool.mypy]
 python_version = "3.12"  # checker target; runtime supports 3.10+

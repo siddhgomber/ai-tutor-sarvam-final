@@ -2,6 +2,7 @@ import * as z from 'zod/mini';
 import {
   CertificateSchema,
   GroupStatusSchema,
+  HintResultSchema,
   HomeSchema,
   MomentSchema,
   PreferencesSchema,
@@ -12,6 +13,7 @@ import {
   SummarySchema,
   type MomentId,
 } from '@/types/tutor';
+import { toWav16k } from '@/lib/audio/wav';
 import { notifySessionLost } from './session';
 import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
 
@@ -22,12 +24,12 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  *   GET  /api/tutor/moments/{id}                  → Moment
  *   GET  /api/tutor/moments/{id}/run              → Run (unfinished, else latest) | 204 (never practised)
  *   POST /api/tutor/moments/{id}/run              { restart } → Run
- *   POST /api/tutor/moments/{id}/replies          multipart: turn_id, audio?, transcript? → Reply
- *   POST /api/tutor/moments/{id}/advance          → Run
+ *   POST /api/tutor/moments/{id}/replies          multipart: turn_id, reply_id, audio → Reply (with the run after it)
+ *   POST /api/tutor/moments/{id}/hints            { turnId, number } → HintResult (after a reply with a slip)
  *   GET  /api/tutor/moments/{id}/summary          → Summary
  *   GET  /api/tutor/home · POST /onboarding · GET/PUT /preferences · DELETE /me/data
  *   GET/POST /api/tutor/stories · DELETE /stories/{id} · GET /api/tutor/certificate
- *   POST /api/tutor/voice                         { text } → audio/wav (Gemini's voice; see lib/audio/voice.ts)
+ *   POST /api/tutor/voice                         { text } → audio/wav (Sarvam Bulbul, English; see lib/audio/voice.ts)
  *   WS   /ws/practice/{id}                        realtime reply capture (see hooks/useLiveReply.ts)
  *
  * Access: the host app opens `/in?uid=..&name=..`; the backend sets the HttpOnly `ai_tutor_session`
@@ -36,7 +38,9 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  */
 
 const DEFAULT_TIMEOUT_MS = 20_000;
-const REPLY_TIMEOUT_MS = 45_000;
+// Hearing (up to 30 s) plus checking (up to 25 s a try): a resend after this waits for the first and
+// gets its saved result, so it never counts twice.
+const REPLY_TIMEOUT_MS = 90_000;
 
 const statusCode = (status: number): ApiError['code'] => {
   // The AccessGate answers 403 when the session cookie is missing/expired.
@@ -52,7 +56,7 @@ const statusCode = (status: number): ApiError['code'] => {
 
 const VOICE_TIMEOUT_MS = 30_000;
 
-/** A line in Gemini's voice (WAV bytes). Only lines the app shows this learner are allowed. */
+/** A line in Bulbul's voice (WAV bytes). Only lines the app shows this learner are allowed. */
 export async function fetchVoice(text: string, baseUrl: string = import.meta.env.VITE_API_BASE_URL ?? ''): Promise<ArrayBuffer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), VOICE_TIMEOUT_MS);
@@ -80,6 +84,13 @@ export async function fetchVoice(text: string, baseUrl: string = import.meta.env
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The recording as 16 kHz WAV (the server cuts long ones for speech recognition), with a file name. */
+async function audioPart(audio: Blob, name: string): Promise<[Blob, string]> {
+  const wav = await toWav16k(audio);
+  const ext = wav.type === 'audio/wav' ? 'wav' : audio.type.includes('mp4') ? 'm4a' : 'webm';
+  return [wav, `${name}.${ext}`];
 }
 
 export function createHttpApi(baseUrl = ''): TutorApi {
@@ -152,20 +163,22 @@ export function createHttpApi(baseUrl = ''): TutorApi {
         method: 'POST',
         body: json({ restart: Boolean(options?.restart), quick: Boolean(options?.quick) }),
       }),
-    submitReply: (id, input: SubmitReplyInput) => {
+    submitReply: async (id, input: SubmitReplyInput) => {
       const form = new FormData();
       form.set('turn_id', input.turnId);
+      if (input.replyId) form.set('reply_id', input.replyId);
       if (input.transcript) form.set('transcript', input.transcript);
-      if (input.audio) form.set('audio', input.audio, `reply.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
+      if (input.audio) form.set('audio', ...(await audioPart(input.audio, 'reply')));
       return request(`${momentPath(id)}/replies`, ReplySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },
-    advance: (id) => request(`${momentPath(id)}/advance`, RunSchema, { method: 'POST' }),
+    revealHint: (id, turnId, number) =>
+      request(`${momentPath(id)}/hints`, HintResultSchema, { method: 'POST', body: json({ turnId, number }) }),
     getSummary: (id) => request(`${momentPath(id)}/summary`, SummarySchema),
     getStories: () => request(`${root}/stories`, z.array(StorySchema)),
-    tellStory: (input) => {
+    tellStory: async (input) => {
       const form = new FormData();
       if (input.transcript) form.set('transcript', input.transcript);
-      if (input.audio) form.set('audio', input.audio, `story.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
+      if (input.audio) form.set('audio', ...(await audioPart(input.audio, 'story')));
       return request(`${root}/stories`, StorySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },
     deleteStory: (id) => noContent(`${root}/stories/${id}`),

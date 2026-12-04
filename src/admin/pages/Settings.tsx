@@ -192,7 +192,7 @@ function LinkKeyPanel() {
       ) : (
         <>
           <p className="text-[14.5px] text-ink-2">
-            Buddy’s World signs each ELSA link with this key (docs/HOST-INTEGRATION.md). Give it to their server team only; never put it in the app.
+            Buddy’s World signs each VANI link with this key (docs/HOST-INTEGRATION.md). Give it to their server team only; never put it in the app.
           </p>
           <p className="mt-2 text-[14px] font-semibold text-ink">{LINK_SOURCE[info.data.source]}</p>
           {info.data.ephemeral && (

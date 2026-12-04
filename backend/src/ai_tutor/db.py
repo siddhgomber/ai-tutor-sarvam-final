@@ -52,7 +52,8 @@ class UTCDateTime(TypeDecorator[datetime]):
 
 
 def make_engine(url: str, echo: bool = False) -> AsyncEngine:
-    kwargs: dict[str, Any] = {"echo": echo, "pool_pre_ping": True}
+    # hide_parameters: a database error never prints row values (her transcripts) into the logs.
+    kwargs: dict[str, Any] = {"echo": echo, "pool_pre_ping": True, "hide_parameters": True}
     if url.startswith("sqlite"):
         path = url.split("///", 1)[-1]
         if path and path != ":memory:":

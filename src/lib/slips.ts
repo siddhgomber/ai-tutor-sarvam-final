@@ -13,7 +13,7 @@ export interface SlipGroup {
   slips: SlipView[];
 }
 
-/** The main fix plus the other slips, in the order ELSA ranked them. */
+/** The main fix plus the other slips, in the order VANI ranked them. */
 export function slipsOf(feedback: {
   fix: GrammarFix | null;
   tip?: string | null;

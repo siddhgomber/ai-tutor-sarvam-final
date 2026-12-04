@@ -14,7 +14,7 @@ Kept by default: your source code, package-lock.json, backend/.env (your keys) a
 database in backend/data/ (every learner's progress).
 
 Extra options:
-  --env     also delete backend/.env (your Gemini keys and settings)
+  --env     also delete backend/.env (your OpenAI and Sarvam keys and settings)
   --db      also delete the database in backend/data/ — all learners, replies, admins and content
             edits. Download a backup in the console first (/admin → Settings) if you might need it.
   --pip     also uninstall the Python packages run.py installed (from backend/requirements.txt)

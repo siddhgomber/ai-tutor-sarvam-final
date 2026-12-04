@@ -31,17 +31,17 @@ describe('Home', () => {
     expect(rows[2]).toHaveTextContent('Opens in order');
     expect(rows[4]).toHaveTextContent('The last moment · the school tour');
 
-    // Day 0: how a practice works, no progress link yet, and no tab bar (v5).
-    expect(screen.getByRole('heading', { name: 'How ELSA works' })).toBeInTheDocument();
-    expect(screen.getByText('Hear the parent')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /See progress/ })).not.toBeInTheDocument();
+    // Day 0 (S02): the moments start straight after the hero; progress is one tap away; no tab bar (v5).
+    expect(screen.queryByRole('heading', { name: 'How VANI works' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /See progress/ })).toHaveAttribute('href', '/progress');
+    expect(screen.getByText('Only you see your practice')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
   });
 
   it('Practise tab: story, rehearse and the anytime moments', async () => {
     renderRoute('/practise');
     expect(await screen.findByRole('heading', { name: 'Tell me what happened' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Tell ELSA' })).toHaveAttribute('href', '/story');
+    expect(screen.getByRole('link', { name: 'Tell VANI' })).toHaveAttribute('href', '/story');
     expect(screen.getByRole('link', { name: 'Pick a moment' })).toHaveAttribute('href', '/rehearse');
     expect(screen.getByRole('link', { name: /A Parent Calls/ })).toHaveAttribute('href', '/moments/phone-call/learn');
     expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Practise' })).toHaveAttribute('aria-current', 'page');
@@ -72,13 +72,13 @@ describe('Home', () => {
     );
     expect(within(list).getByRole('link', { name: 'Continue Parent Meeting. In progress' })).toHaveAttribute('href', '/moments/parent-meeting');
     expect(screen.getByRole('link', { name: /See progress/ })).toHaveAttribute('href', '/progress');
-    expect(screen.queryByRole('heading', { name: 'How ELSA works' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'How VANI works' })).not.toBeInTheDocument();
   });
 
   it('sends a teacher who hasn’t accepted yet to the welcome screens', async () => {
     const api = createMockApi({ storage: memoryStore(), latencyMs: 0 });
     const { router } = renderRoute('/', api);
-    expect(await screen.findByRole('heading', { name: 'Hi, I’m ELSA' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hi, I’m VANI' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/welcome');
   });
 });

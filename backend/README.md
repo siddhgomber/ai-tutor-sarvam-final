@@ -1,27 +1,55 @@
 # AI Tutor backend
 
 FastAPI (async) + SQLAlchemy 2.0 + Alembic. It runs on **SQLite** by default, with nothing to
-set up, or on **PostgreSQL** through `DATABASE_URL`. Audio is realtime, like the Live tutor:
-the teacher's reply streams to **Gemini Live** while they speak (feedback ~1 s after Stop), and the
-parent's lines are spoken in Gemini's native voices. Keys rotate through a pool, as in the Live
-tutor; without keys an offline rule-based checker and the browser's voice take over.
+set up, or on **PostgreSQL** through `DATABASE_URL`. The stack:
 
-**Audio is never stored.** The teacher's voice streams to Gemini Live (and, if Live is slow, the
-same audio from memory goes to the fallback evaluator); it is dropped when the request or socket
-ends. Only transcripts, feedback and the private signals are saved.
+    teacher speaks → Sarvam Saaras v4 (verbatim, en-IN; services/listen.py) → transcript
+                   → GPT-6 Luna (services/evaluator.py, one strict JSON answer)
+                        ├── spoken    → Bulbul v4 Flash, coach voice   (praise, only when there is no slip)
+                        ├── follow_up → Bulbul v4 Flash, parent voice  (the parent's next line, once she moves on)
+                        ├── errors    → screen only                    (every slip)
+                        └── hints     → screen only, one per tap        (three hints; the 4th is the answer)
+
+OpenAI keys rotate through a pool; without keys an offline rule-based checker and the browser's voice
+take over. Keys are server-side only (`backend/.env`, git-ignored, or the host's secrets).
+
+**Audio is never stored.** The teacher's voice streams to Saaras (and, if the stream gave nothing,
+the same audio from memory goes to Saaras' REST endpoint); it is dropped when the request or socket
+ends. Only transcripts, feedback and the private signals are saved. OpenAI requests use
+`store: false` and a salted hash of the learner as `safety_identifier`.
+
+### The lesson engine (services/journey.py)
+
+- **Retries:** a reply with a slip is not the end of the line. The app shows a text reprompt (never
+  spoken) and she says it again; after three tries with a slip the answer and every fix are shown
+  and the conversation moves on by itself. A right reply (or the third try) advances the run on the
+  server, so a reload always resumes at the right place.
+- **RESPONSELEVEL:** hidden, 0–10, starts at 5 for every run: +1 right first time, 0 right after a
+  retry, −1 a slip, −1 not a reply to the parent, −1 needing the answer (hint 4, or moving on after
+  three tries; once per line). Hints allowed on a line: `(10 − level) // 2`, at most 4.
+- **Hints:** `POST /api/tutor/moments/{id}/hints {turnId, number}` reveals the next one (1 vague,
+  2 a little more helpful, 3 more helpful but never the answer, 4 the answer). Asking again for a
+  hint already shown is free. Hints never contain the corrected words (checked after the model).
+- **Resend-safe:** every reply carries a `reply_id` (a UUID from the app); a resend returns the saved
+  result and is never checked or counted twice. Two tabs saving the same try → 409.
+- **Adaptive parent:** the parent's next line is a short fixed reaction plus the planned line, word
+  for word (new words only when the planned line no longer fits, and capped), so Bulbul replays it.
 
 ### Realtime audio
 
 - **Listening** — `WS /ws/practice/{moment}`: the browser's AudioWorklet sends PCM16 16 kHz frames
-  while the teacher speaks; the server relays them to Gemini Live (`gemini-3.8-live`, manual
-  activity start/end, input transcription). On Stop, Gemini answers through a `give_feedback`
-  tool call (about 1 s), which is validated and stored like any reply. If Live is unreachable or
-  slow, the recorded audio goes to the regular evaluator instead — results are never invented.
-- **Voice** — `POST /api/tutor/voice`: parent lines (voice `Kore`; fathers and "Mr. …" use `Charon`) and model replies / grammar
-  fixes (voice `Aoede`) performed by Gemini Live, checked word for word, cached on disk as WAV and
-  pre-recorded at startup. Only text the app shows that learner can be voiced.
-- **Self-test** — `ai-tutor audio-check` voices two lines and streams one through the listener
-  against real Gemini, printing the timings.
+  while the teacher speaks; the server relays them to Saaras v4 streaming (`pcm_s16le`, 250 ms
+  pieces) for live captions. On Stop it sends Saaras a flush and uses the finished transcript; if
+  the stream was unreachable or gave nothing, the recorded audio goes to Saaras REST instead.
+- **Voice** — `POST /api/tutor/voice`: parent lines (`roopa_en_conversational`; fathers and "Mr. …"
+  use `dev_en_conversational`), the coach's praise, model replies and grammar fixes
+  (`ritu_en_edtech`) in Bulbul v4 Flash, **English only** (every line is checked before it is sent;
+  Bulbul is always asked for `en-IN`). Lines are split into sentences and each sentence is recorded
+  once per voice and cached on disk, so a line made of known sentences costs nothing. Every published
+  sentence and the fixed praise/reaction lines are recorded at startup. `VOICE_NEW_CHARS_PER_DAY`
+  caps new characters. Only text the app shows that learner can be voiced.
+- **Self-test** — `ai-tutor audio-check` runs Bulbul → Saaras streaming → GPT-6 Luna against the
+  real services with your keys, printing the timings and the hints.
 
 ```
 src/ai_tutor/
@@ -29,14 +57,15 @@ src/ai_tutor/
 ├── config.py        settings from env / backend/.env
 ├── models.py        learners, learner_sessions, moments, turns, runs, replies, admin_users, admin_sessions, audit_log
 ├── api/             entry (/in), journey (/api/tutor), practice_ws (/ws/practice), admin (/api/admin), health, web
-├── services/        journey rules, content, admin queries, Gemini evaluator + key pool,
-│                    listen (Gemini Live relay), voice (Gemini voice + cache), audio helpers,
+├── services/        journey rules (retries, hints, RESPONSELEVEL), content, admin queries,
+│                    evaluator (GPT-6 Luna) + key pool, listen (Saaras v4), voice (Bulbul v4 Flash
+│                    + sentence cache), audio helpers,
 │                    programme (days, streak, hidden levels + assessment), learner (home, phrasebook,
 │                    stories, certificate, delete my data, nudges), story
 ├── security/        password hashing (scrypt), tokens, rate limiter
 ├── cli.py           ai-tutor migrate | create-admin | reset-admin-password | admin-count | seed-content | serve | audio-check
 └── migrate.py       programmatic `alembic upgrade head`
-alembic/versions/    migrations (0001 initial schema, 0002 ELSA MVP, 0003 transcripts only)
+alembic/versions/    migrations (0001 initial schema … 0010 RESPONSELEVEL, hints and resendable replies)
 tests/               pytest: entry & security, journey, programme/MVP features, admin, migrations, realtime audio
 ```
 
@@ -59,14 +88,17 @@ Or just run `python run.py` from the repo root.
 | `ENVIRONMENT` | `development` | `production` → Secure cookies, HSTS, no API docs |
 | `DATABASE_URL` | SQLite `backend/data/tutor.db` | e.g. `postgresql+asyncpg://user:pw@host:5432/tutor` |
 | `AUTO_MIGRATE` | `true` | run migrations at startup (single instance). For multiple instances, run `ai-tutor migrate` in the deploy step and set `false` |
-| `EVALUATOR` | `gemini` | or `rules` (offline, for demos/tests) |
-| `GEMINI_API_KEYS` | | comma-separated or JSON list; failed keys are parked, the next one is tried |
-| `GEMINI_BACKEND` | `auto` | `gemini`, `vertex`, `vertex-adc` |
-| `GEMINI_EVAL_MODEL` | `gemini-flash-latest,gemini-flash-lite-latest` | fallback checker; a comma-separated chain tried in order, so a model whose daily quota is used up (free tier) hands over to the next |
-| `GEMINI_LIVE_MODEL` | `gemini-3.8-live` | realtime listening and the voices |
-| `LIVE_LISTEN` / `VOICE_ENABLED` | `true` / `true` | realtime listening / Gemini voice (else upload + browser voice) |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | `Kore` / `Charon` / `Aoede` | Gemini prebuilt voices. A parent whose name or role says father, dad, uncle, grandfather or "Mr." uses `PARENT_VOICE_MALE`. |
-| `VOICE_CACHE_DIR` / `VOICE_PREWARM` | `backend/data/voice` / `true` | WAV cache; record every line at startup |
+| `EVALUATOR` | `luna` | or `rules` (offline, for demos/tests) |
+| `OPENAI_API_KEYS` | | **secret.** GPT-6 Luna; comma-separated or JSON list; failed keys are parked, the next one is tried |
+| `OPENAI_EVAL_MODEL` | `gpt-6-luna` | a comma-separated chain tried in order |
+| `OPENAI_TIMEOUT_SECONDS` / `OPENAI_MODERATION_MODEL` | 25 / `omni-moderation-latest` | moderation runs alongside each check (`""` = off) |
+| `SARVAM_API_KEY` | | **secret.** Saaras v4 and Bulbul v4 Flash |
+| `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `verbatim` | verbatim keeps her fillers and real mistakes |
+| `SARVAM_TTS_MODEL` / `VOICE_PACE` | `bulbul:v4-flash` / 1.0 | |
+| `LIVE_LISTEN` / `VOICE_ENABLED` | `true` / `true` | realtime listening / Bulbul voice (else upload + browser voice) |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | `roopa_en_conversational` / `dev_en_conversational` / `ritu_en_edtech` | Bulbul v4 Flash speakers. A parent whose name or role says father, dad, uncle, grandfather or "Mr." uses `PARENT_VOICE_MALE`. |
+| `VOICE_CACHE_DIR` / `VOICE_PREWARM` | `backend/data/voice` / `true` | sentence cache (keep it on a volume); record every sentence at startup |
+| `VOICE_NEW_CHARS_PER_DAY` | 200000 | cap on new characters sent to Bulbul per day (0 = none) |
 | `MAX_LISTEN_SECONDS` / `VOICE_RATE_PER_MINUTE` | 60 / 60 | longest streamed reply; voice requests per learner |
 | `MAX_STORY_SECONDS` | 120 | longest "Tell me what happened" |
 | `SCHOOL_TIMEZONE` | `Asia/Kolkata` | programme days, streak and reminders |
@@ -90,8 +122,9 @@ Or just run `python run.py` from the repo root.
 | `GET /api/tutor/moments/{id}` | the script (no evaluator data) |
 | `GET/POST /api/tutor/moments/{id}/run` | current run (204 if never started) / resume or `{restart}` |
 | `WS /ws/practice/{id}` | realtime reply: `start` → PCM frames → `stop` → `reply` (see `api/practice_ws.py`) |
-| `POST /api/tutor/moments/{id}/replies` | upload fallback: multipart `turn_id`, `audio?`, `transcript?` → feedback (502 if the checker is down) |
-| `POST /api/tutor/voice` | `{text}` → `audio/wav` in Gemini's voice (404 for text the app doesn't show; 204 if voice is off) |
+| `POST /api/tutor/moments/{id}/replies` | upload fallback: multipart `turn_id`, `reply_id`, `audio` → the reply's outcome (`retry`, `next`, `moved_on`, `redirect`, `not_heard`) and the run after it (502 if hearing or checking is down). `transcript` is used only in offline mode |
+| `POST /api/tutor/moments/{id}/hints` | `{turnId, number}` → the next hint after a reply with a slip (409 when none is allowed) |
+| `POST /api/tutor/voice` | `{text}` → `audio/wav` in Bulbul's voice, English only (404 for text the app doesn't show; 204 if voice is off) |
 | `GET /api/tutor/home` | programme day/week, streak, today's moment, story suggestion, certificate |
 | `POST /api/tutor/onboarding` · `GET/PUT /api/tutor/preferences` | consent (required before practice → 428), hardest moment, quiet mode, reminder time |
 | `POST …/run {restart, quick}` | `quick` = Rehearse now (first 3 lines); runs carry their own `turnIds` (hidden level) |
@@ -99,7 +132,6 @@ Or just run `python run.py` from the repo root.
 | `GET/POST /api/tutor/stories` · `DELETE /{id}` · `WS /ws/story` | "Tell me what happened" (typed or realtime), names removed before saving |
 | `GET /api/tutor/certificate` · `DELETE /api/tutor/me/data` | certificate; delete my data |
 | `GET /api/host/nudges` | host-app reminder feed (Bearer `HOST_API_KEY`) |
-| `POST /api/tutor/moments/{id}/advance` | next line; completes the run after the last one |
 | `GET /api/tutor/moments/{id}/summary` | sentences to practise |
 
 **Admin** (`/api/admin/*`, admin cookie): `login`, `logout`, `session`, `me`, `me/password`,
@@ -128,8 +160,8 @@ PYTHONPATH=src alembic upgrade head        # or: python -m ai_tutor migrate
 pip install -r requirements-dev.txt
 ruff check src tests && ruff format --check src tests && mypy src
 pytest                                                   # SQLite
-ai-tutor audio-check                                     # realtime audio against real Gemini (needs keys)
-python -m evals.run_feedback_eval --live                 # feedback-quality eval on the real coach (needs keys)
+ai-tutor audio-check                                     # Bulbul → Saaras → GPT-6 Luna with real keys
+python -m evals.run_feedback_eval [--live]               # feedback-quality eval on the real coach (needs keys)
 TEST_DATABASE_URL=postgresql+asyncpg://u:p@localhost/tutor_test pytest   # PostgreSQL
 ```
 

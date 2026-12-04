@@ -4,7 +4,7 @@ import { ApiError } from '@/api/types';
 import { getAudioContext, webAudioSupported } from './context';
 
 /**
- * Gemini's voice for the lines the app shows (parent lines, model replies, grammar fixes).
+ * Sarvam Bulbul's voice (English only) for the lines the app shows (parent lines, model replies, grammar fixes).
  * The backend synthesises and caches each line once; here the WAV bytes are prefetched and kept in
  * a small in-memory cache so "Hear Again" and the speaker buttons start instantly.
  */
@@ -14,7 +14,7 @@ const bytes = new Map<string, Promise<ArrayBuffer>>();
 const decoded = new Map<string, AudioBuffer>();
 let disabledUntil = 0;
 
-export function geminiVoiceAvailable(): boolean {
+export function serverVoiceAvailable(): boolean {
   return apiMode === 'http' && webAudioSupported && Date.now() >= disabledUntil;
 }
 
@@ -29,7 +29,7 @@ function load(text: string): Promise<ArrayBuffer> {
   if (hit) return hit;
   const p = fetchVoice(text).catch((err: unknown) => {
     bytes.delete(text);
-    // Switched off on the server (204): the browser's voice for this visit. Gemini unavailable
+    // Switched off on the server (204): the browser's voice for this visit. Bulbul unavailable
     // (503): the browser's voice for a minute, then try again.
     if (err instanceof ApiError && err.status === 204) disabledUntil = Number.POSITIVE_INFINITY;
     if (err instanceof ApiError && err.status === 503) disabledUntil = Date.now() + 60_000;
@@ -41,7 +41,7 @@ function load(text: string): Promise<ArrayBuffer> {
 
 /** Start downloading a line's audio ahead of time (no AudioContext needed). */
 export function prefetchVoice(text: string | null | undefined): void {
-  if (text && geminiVoiceAvailable()) load(text).catch(() => undefined);
+  if (text && serverVoiceAvailable()) load(text).catch(() => undefined);
 }
 
 async function loadUrl(url: string): Promise<ArrayBuffer> {

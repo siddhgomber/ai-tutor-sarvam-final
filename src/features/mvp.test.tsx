@@ -8,12 +8,12 @@ import { memoryStore, renderRoute, testApi } from '@/test/utils';
 vi.mock('@/hooks/useRecorder', () => import('@/test/fakeMic'));
 beforeEach(() => fakeMic.reset());
 
-describe('Meet ELSA (day 0)', () => {
+describe('Meet VANI (day 0)', () => {
   it('shows once, then starts on Home', async () => {
     const user = userEvent.setup();
     const api = createMockApi({ storage: memoryStore(), latencyMs: 0 });
     const { router } = renderRoute('/welcome', api);
-    expect(await screen.findByRole('heading', { name: 'Hi, I’m ELSA' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hi, I’m VANI' })).toBeInTheDocument();
     expect(screen.getByText('Your AI practice partner')).toBeInTheDocument();
     expect(screen.getByText('You’ll see this screen only once.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Let’s start' }));

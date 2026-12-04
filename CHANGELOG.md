@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.2.0 — December 2026
+
+**New stack: Sarvam + GPT-6 Luna.** Gemini is gone from the app, the backend and the deploy files.
+- Hearing: Sarvam **Saaras v4** (verbatim, Indian English), streamed while she speaks for live
+  captions, with the REST endpoint as the fallback.
+- Checking: **GPT-6 Luna** (OpenAI Responses API, strict JSON, `store: false`, hashed
+  `safety_identifier`), with the guardrails from before: fenced input, injection patterns, free
+  moderation and every field checked again afterwards.
+- Voice: Sarvam **Bulbul v4 Flash**, English only, cached per sentence (each sentence paid for once),
+  fixed wording for praise and the parent's reactions, and a daily cap on new characters.
+- "Tell me what happened" runs on the same stack.
+
+**Retries and hints.** A reply with a slip gets a text reprompt (never spoken) and she tries again,
+up to three times; then the answer and every fix are shown and the conversation moves on. Hints are
+revealed one tap at a time (1 vague → 3 more helpful, 4 the answer), as many as her hidden
+RESPONSELEVEL allows (`(10 − level) ÷ 2`, at most 4; the level starts at 5 every run). The "Show a
+full answer" fold is gone: the starter words stay.
+
+**The parent answers her.** After a right reply the coach praises her aloud and the parent reacts
+to what she said before the next line.
+
+**Nothing lost.** Every reply and hint is saved with the run (migration 0010), so a reload, a lost
+connection or a restart picks up mid-line; replies carry an id so a resend is never counted twice.
+
+**VANI — Voice Assistant for Natural Interactions.** The app is renamed (ELSA → VANI) and follows the
+final VANI design:
+- Meet VANI: the blue mark, "Voice Assistant for Natural Interactions", how a practice goes in three
+  numbered steps, and the privacy card.
+- Home: the hero sits on an orange "Only you see your practice" band with a teal edge; "See progress"
+  is there from day 0; the "How VANI works" carousel is gone; "Where you left off" shows the moment's
+  icon.
+- The hint is folded by default ("open the hint" / "Hide the hint", bulleted starters); the retry
+  hints use the same panel.
+- "Well said!" comes up as a bottom sheet with Continue.
+- New wording: "Speak here openly, we never judge.", "Your work is saved", "Please allow VANI to use
+  your mic for replies", and the offline note.
+- Progress before the first finished moment lists the moments with "Start this moment".
+- Tablet and web: a grey scene sidebar with the landscape scene.
+- Two orange colours are darkened so text stays readable (WCAG AA): the welcome subtitle, and the text
+  on the orange band (dark instead of white).
+
 ## 1.1.0 — December 2026
 
 **New design.** Back to five *moments* (the admission tour is now the last one), with the new
@@ -49,5 +90,5 @@ screens throughout:
 
 ## 1.0.0 — November 2026
 
-The MVP: the 15-day programme, Gemini Live voice and listening, feedback, phrasebook, stories,
+The MVP: the 15-day programme, realtime voice and listening, feedback, phrasebook, stories,
 groups, snowflakes, certificate and the admin console.

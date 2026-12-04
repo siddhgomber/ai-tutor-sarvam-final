@@ -9,7 +9,7 @@ describe('illustrated avatars', () => {
     expect(lookFor(who('Kabir’s father')).kind).toBe('man');
     expect(lookFor(who('Mr. Mehta')).kind).toBe('man');
     expect(lookFor(who('Anaya’s mother')).kind).toBe('woman');
-    expect(lookFor(who('ELSA', 'Coach')).kind).toBe('coach');
+    expect(lookFor(who('VANI', 'Coach')).kind).toBe('coach');
     for (const name of ['A', 'Bb', 'Ccc', 'Dev’s mother', 'Zoya’s grandmother', '名前']) {
       const look = lookFor(who(name));
       expect(look.skin).toMatch(/^#[0-9a-f]{6}$/);

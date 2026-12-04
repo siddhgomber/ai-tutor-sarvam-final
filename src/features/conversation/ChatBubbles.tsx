@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 import { changeAnchor, closestSentence, closestSpan, condenseDiff, diffWords } from '@/lib/wordDiff';
 import { groupSlips, slipsOf, type SlipView } from '@/lib/slips';
 import type { Character, GrammarFix, Reply } from '@/types/tutor';
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, RetryIcon, SparkleIcon, SpeakerIcon } from '@/components/ui/Icons';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PencilIcon, RetryIcon, SparkleIcon, SpeakerIcon } from '@/components/ui/Icons';
 import { SpeakerButton } from '@/components/ui/SpeakerButton';
 import { Face } from './Portrait';
 import { useSpeech } from '@/lib/speech';
@@ -390,7 +390,7 @@ export const UserBubble = memo(function UserBubble({
   );
 });
 
-/** While she speaks: Gemini's live transcript of her words, growing as she talks, with a cursor. */
+/** While she speaks: Saaras' live transcript of her words, growing as she talks, with a cursor. */
 export function LiveBubble({ text, active }: { text: string; active: boolean }) {
   return (
     <li className="flex flex-col items-end pl-[51px]">
@@ -447,9 +447,64 @@ function correctedReply(transcript: string, fix: GrammarFix, corrected?: string 
 }
 
 /**
- * The verdict on the reply she just gave, under her words: a grammar fix (what she did well, then
- * "Try" with her whole reply put right — the new words green — a tip, an optional more natural way
- * to say it, Say it again / Listen) or "Well said!".
+ * "Well said!" as a bottom sheet (S12): the result, what went well, and Continue, over the bottom of
+ * the conversation (which stays visible above it).
+ */
+export function WellSaidSheet({ reply, onContinue, busy = false }: { reply: Reply; onContinue: () => void; busy?: boolean }) {
+  const sheet = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body || document.activeElement === null) sheet.current?.focus({ preventScroll: true });
+  }, []);
+  const positive = reply.feedback.positives[0];
+  return (
+    <section
+      ref={sheet}
+      tabIndex={-1}
+      aria-label={t.conversation.wellSaidTitle}
+      className="relative z-10 -mt-[24px] flex shrink-0 animate-rise flex-col items-center gap-[12px] rounded-t-[24px] bg-surface px-[16px] pt-[10px] pb-[max(env(safe-area-inset-bottom),20px)] shadow-[0_-6px_24px_rgb(18_23_38/0.12)]"
+    >
+      <span className="h-[4px] w-[40px] rounded-[2px] bg-line" aria-hidden="true" />
+      <div className="flex flex-col items-center gap-[8px] text-center">
+        <span className="flex size-[56px] animate-pop items-center justify-center rounded-full bg-ok-wash" aria-hidden="true">
+          <span className="flex size-[37px] items-center justify-center rounded-full bg-ok-strong text-white">
+            <CheckIcon size={20} strokeWidth={3.1} />
+          </span>
+        </span>
+        <div className="flex flex-col items-center gap-[2px]">
+          <h2 className="text-[24px] leading-[32px] font-black text-ok-strong">{t.conversation.wellSaidTitle}</h2>
+          <p className="text-[14px] leading-[21px] text-ink-2">{t.conversation.noFixesNeeded}</p>
+          <YouFixed words={reply.improved ?? []} className="mt-1 justify-center" />
+        </div>
+      </div>
+      {positive && (
+        <>
+          <span className="h-px w-full max-w-[310px] bg-ok-line/60" aria-hidden="true" />
+          <p className="flex max-w-[276px] items-start gap-[8px] py-[8px] text-[14px] leading-[21px] font-extrabold text-ok-strong">
+            <CheckIcon size={18} strokeWidth={2.6} className="mt-[1.5px] shrink-0" />
+            {positive}
+          </p>
+        </>
+      )}
+      <span className="h-px w-full bg-ok-line/60" aria-hidden="true" />
+      <button
+        type="button"
+        onClick={onContinue}
+        disabled={busy}
+        aria-busy={busy}
+        className="flex h-[56px] w-[164.6px] items-center justify-center gap-[10px] rounded-full bg-action pl-[2px] text-[18px] font-bold text-on-action hover:bg-action-strong disabled:opacity-60"
+      >
+        {t.conversation.continue}
+        <ChevronRightIcon size={19} strokeWidth={2.8} />
+      </button>
+    </section>
+  );
+}
+
+/**
+ * The verdict on a finished line, under her words: a grammar fix (what she did well, then "Try" with
+ * her whole reply put right — the new words green — a tip, an optional more natural way to say it,
+ * Listen) or "Well said!". `onRetry` adds "Say it again" (the lesson moves on by itself, so the
+ * conversation screen leaves it out).
  */
 export const CorrectionCard = memo(function CorrectionCard({
   reply,
@@ -457,7 +512,7 @@ export const CorrectionCard = memo(function CorrectionCard({
   onListen,
 }: {
   reply: Reply;
-  onRetry: () => void;
+  onRetry?: () => void;
   /** Plays the better sentence (defaults to the speaker store). */
   onListen?: () => void;
 }) {
@@ -496,9 +551,11 @@ export const CorrectionCard = memo(function CorrectionCard({
             </p>
           ))}
         </div>
-        <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="mt-[14px] h-[44px] w-[150px] px-0">
-          {t.conversation.sayItAgain}
-        </OutlinePill>
+        {onRetry && (
+          <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="mt-[14px] h-[44px] w-[150px] px-0">
+            {t.conversation.sayItAgain}
+          </OutlinePill>
+        )}
       </section>
     );
   }
@@ -573,16 +630,18 @@ export const CorrectionCard = memo(function CorrectionCard({
         </>
       )}
       <div className={cn('flex flex-wrap items-center gap-[8px]', natural || many ? 'mt-[10.7px]' : 'mt-[16px]')}>
-        <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="w-[140.7px] px-0">
-          {t.conversation.sayItAgain}
-        </OutlinePill>
+        {onRetry && (
+          <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="w-[140.7px] px-0">
+            {t.conversation.sayItAgain}
+          </OutlinePill>
+        )}
         {!many && <ListenPill text={full || fix.better} speechId={`fix:${reply.turnId}:${reply.attempt}`} onListen={onListen} />}
       </div>
     </section>
   );
 });
 
-/** "Listen" as a labelled pill (the speaker store plays Gemini's voice, else the browser's). */
+/** "Listen" as a labelled pill (the speaker store plays Bulbul's voice, else the browser's). */
 export function ListenPill({ text, speechId, onListen }: { text: string; speechId: string; onListen?: () => void }) {
   const speak = useSpeech((s) => s.speak);
   return (
