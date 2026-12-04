@@ -74,9 +74,7 @@ def build_audio(settings: Settings) -> tuple[Synthesizer | None, Listener | None
     synth = (
         BulbulSynthesizer(key, settings.sarvam_tts_model, pace=settings.voice_pace) if settings.voice_enabled else None
     )
-    listener = (
-        SaarasListener(key, settings.sarvam_stt_model, settings.sarvam_stt_mode) if settings.live_listen else None
-    )
+    listener = SaarasListener(key, settings.sarvam_stt_model) if settings.live_listen else None
     return synth, listener
 
 
@@ -84,7 +82,7 @@ def build_transcriber(settings: Settings) -> Transcriber | None:
     key = settings.sarvam_api_key.strip()
     if settings.evaluator == "rules" or not key:
         return None
-    return SaarasTranscriber(key, settings.sarvam_stt_model, settings.sarvam_stt_mode)
+    return SaarasTranscriber(key, settings.sarvam_stt_model)
 
 
 async def wait_for_database(db: Database, seconds: float) -> None:

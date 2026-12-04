@@ -486,7 +486,7 @@ def test_saaras_session_relays_audio_and_finishes_on_flush() -> None:
     assert sum(len(base64.b64decode(m["audio"]["data"])) for m in audio) == 20 * len(FRAME)
     assert all(len(base64.b64decode(m["audio"]["data"])) <= SEND_BYTES for m in audio)
     assert audio[0]["audio"]["sample_rate"] == "16000" and ws.sent[-1] == {"type": "flush"}
-    url = SaarasListener("key", "saaras:v4", "verbatim").url()
+    url = SaarasListener("key", "saaras:v4").url()
     for part in ("model=saaras%3Av4", "mode=verbatim", "language-code=en-IN", "input_audio_codec=pcm_s16le"):
         assert part in url
     assert "key" not in url.split("?")[1]  # the key goes in a header, never the URL

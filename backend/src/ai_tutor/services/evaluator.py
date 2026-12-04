@@ -96,7 +96,8 @@ Status = Literal["on_topic", "off_topic", "nonsense", "instructions", "rude", "u
 UNKIND = ("rude", "unsafe")
 
 MAX_ERRORS = 6  # every real mistake is shown, up to this many per reply
-MAX_REPLY_CHARS = 600  # a spoken reply to a parent is short; anything longer is cut before the model
+MAX_REPLY_CHARS = 1500  # what the model checks (a minute of speech fits); what she sees is never cut (verbatim)
+MAX_SHOWN_CHARS = 2000  # her words as shown and stored (the transcript column)
 FOLLOW_UP_MAX_WORDS = 40  # a reaction plus the lesson's planned line, which can be long
 # Bulbul is billed per character, but sentences heard before are replayed free (voice.py), so what is
 # limited is NEW wording: words in sentences that are not pre-recorded.
@@ -321,6 +322,8 @@ HOW HER WORDS REACH YOU, AND HOW YOURS REACH HER
 - Her reply is a word-for-word (verbatim) transcript from an Indian English speech recogniser. It
   keeps everything she said: filler sounds, repeated words, false starts and her real grammar mistakes.
   It does not tidy her grammar, so the mistakes you see are hers.
+- The app always shows her own words exactly as she said them. You never rewrite, correct or tidy her
+  reply: you only point to her mistakes (errors), copying her words letter for letter in "original".
 - Hindi or other Indian-language words may appear in Hindi script (Devanagari) or in Roman letters
   ("accha", "matlab", "kal"). Either way, treat them as words she said.
 - follow_up is read aloud in the parent's Indian English voice. Write it exactly as it should be heard:
@@ -392,7 +395,9 @@ These are NOT mistakes. Never report them:
 - Short spoken answers without a full sentence ("At ten o'clock, ma'am."), and numbers said as digits
   or as words.
 - Punctuation, capital letters and spelling: the speech recogniser wrote those, not her.
-- A word the recogniser most likely misheard, when what she meant is clear and correct.
+Her reply is exactly what she said. Never assume a word was misheard to excuse a mistake, never fill in a
+word she left out, and never treat her reply as if it were already correct: every grammar mistake in it
+is hers and is reported.
 - Filler sounds and words, in English or Hindi (um, uh, "like", "matlab", "na", "accha" used as a
   filler), repeated words, and false starts she corrected herself. Count them in signals.fillers.
   A Hindi word that carries meaning ("haan" for yes, "kal" for tomorrow) is not a filler: it is a word
@@ -633,6 +638,17 @@ def clean_reply(text: str) -> str:
     if len(text) > MAX_REPLY_CHARS:
         text = text[:MAX_REPLY_CHARS].rsplit(" ", 1)[0]
     return text
+
+
+_KEEP_FORMAT = {"\u200c", "\u200d"}  # zero-width (non-)joiners shape Hindi and other Indic words
+
+
+def verbatim(text: str, limit: int = MAX_SHOWN_CHARS) -> str:
+    """Her words exactly as the speech recogniser wrote them, for showing and storing: never corrected,
+    re-cased, re-spelled, normalised or completed. Only control and invisible formatting characters are
+    dropped (they can't be seen and could reorder text) and runs of spaces joined."""
+    text = "".join(ch if ch.isprintable() or ch in _KEEP_FORMAT else " " for ch in text or "")
+    return " ".join(text.split())[:limit]
 
 
 def content_words(text: str) -> list[str]:
@@ -1069,16 +1085,23 @@ class Evaluator(Protocol):
 
 
 def precheck(transcript: str) -> tuple[str, Evaluation | None]:
-    """Her words, cleaned; and the result straight away when no model is needed (nothing said, a plain
-    attempt to change the rules, or plainly rude words). Grammar mistakes don't get past these."""
+    """Her words, cleaned for the model; and the result straight away when no model is needed (nothing
+    said, a plain attempt to change the rules, or plainly rude words). Grammar mistakes don't get past
+    these. Any result carries her words verbatim, never the cleaned copy."""
     reply = clean_reply(transcript)
+    said = verbatim(transcript)
     if not content_words(reply):
-        return reply, Evaluation.not_heard(reply)
+        return reply, Evaluation.not_heard(said)
     if instruction_attack(reply):
-        return reply, Evaluation.blocked("instructions", reply)
+        return reply, Evaluation.blocked("instructions", said)
     if rude_speech(reply):
-        return reply, Evaluation.blocked("rude", reply)
+        return reply, Evaluation.blocked("rude", said)
     return reply, None
+
+
+def as_said(result: Evaluation, transcript: str) -> Evaluation:
+    """The result with her words exactly as she said them (the model only ever saw a cleaned copy)."""
+    return result.model_copy(update={"transcript": verbatim(transcript)})
 
 
 _DECODER = json.JSONDecoder()
@@ -1191,8 +1214,8 @@ class LunaEvaluator:
                 self.pool.mark_good(cand)
                 if flagged:
                     log.info("luna_eval_moderated")
-                    return Evaluation.blocked("unsafe", reply)
-                return tidy(answer, reply, ctx)
+                    return as_said(Evaluation.blocked("unsafe", reply), transcript)
+                return as_said(tidy(answer, reply, ctx), transcript)
         raise EvaluationUnavailable("every OpenAI key failed")
 
     async def _attempt(self, client: Any, model: str, ctx: LineContext, reply: str) -> tuple[Answer, bool]:
@@ -1246,13 +1269,14 @@ class RuleBasedEvaluator:
     name = "rules"
 
     async def evaluate(self, ctx: LineContext, transcript: str, *, audio: bool = False) -> Evaluation:
-        reply, early = precheck(transcript.strip() or (ctx.demo_reply if audio else ""))
+        said = transcript.strip() or (ctx.demo_reply if audio else "")
+        reply, early = precheck(said)
         if early is not None:
             return early
         if len(reply.split()) < 2:
-            return Evaluation.not_heard(reply)
+            return Evaluation.not_heard(verbatim(said))
         if _OFF_TOPIC.search(reply):
-            return Evaluation.blocked("off_topic", reply)
+            return Evaluation.blocked("off_topic", verbatim(said))
         errors: list[GrammarError] = []
         praise: str | None = None
         for k in ctx.known_fixes:
@@ -1297,7 +1321,7 @@ class RuleBasedEvaluator:
         first = kept[0] if kept else None
         return Evaluation(
             heard=True,
-            transcript=reply,
+            transcript=verbatim(said),
             positives=positives if kept or ctx.praise else [*positives, NO_MISTAKES],
             fix=GrammarFix(wrong=first.original, better=first.fixed_sentence) if first else None,
             tip=first.explanation if first else None,

@@ -38,7 +38,7 @@ async def run(settings: Settings, save: Path | None = None) -> int:
         print("Set SARVAM_API_KEY and OPENAI_API_KEYS in backend/.env first.")
         return 1
     print(
-        f"stt={settings.sarvam_stt_model} ({settings.sarvam_stt_mode}) tts={settings.sarvam_tts_model} "
+        f"stt={settings.sarvam_stt_model} (verbatim) tts={settings.sarvam_tts_model} "
         f"voices={settings.parent_voice}/{settings.parent_voice_male} checker={settings.openai_eval_model} "
         f"openai_keys={len(pool)}"
     )
@@ -55,7 +55,7 @@ async def run(settings: Settings, save: Path | None = None) -> int:
         await asyncio.to_thread(save.write_bytes, pcm_to_wav(parent, VOICE_RATE))
         print(f"voice: saved {save}")
 
-    listener = SaarasListener(settings.sarvam_api_key, settings.sarvam_stt_model, settings.sarvam_stt_mode)
+    listener = SaarasListener(settings.sarvam_api_key, settings.sarvam_stt_model)
     heard = await _listen(listener, teacher)
     if not heard:
         print("listen: no transcript from Saaras")

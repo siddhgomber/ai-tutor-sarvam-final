@@ -2,6 +2,17 @@
 
 ## 1.3.0 — December 2026
 
+**Her words are never autocorrected.** What she sees and what is stored is exactly what she said:
+- Saaras always runs in `verbatim` mode; `SARVAM_STT_MODE` is gone, so it can't be switched to the
+  tidying `transcribe` mode.
+- Replies are shown and stored as Saaras wrote them. Only invisible control characters are dropped;
+  nothing is normalised and nothing is cut at 600 characters. Only the model's copy is cleaned.
+- Luna may no longer excuse a mistake as "probably misheard", and never rewrites her reply.
+- "Tell me what happened" shows her own words: Luna only lists the names, and the app swaps them for
+  roles. Before, Luna rewrote the whole transcript.
+- The browser's speech-to-text (which autocorrects) is never shown with the real backend; live
+  captions come from Saaras only.
+
 **VANI is text only.** Only the parent speaks. VANI's praise, hints, fixes, lesson phrases and story
 suggestions are never voiced, and the first chat (where VANI herself talks) is silent. The voice
 endpoint refuses anything but a parent's line, and the browser's speech store only plays parent lines.
