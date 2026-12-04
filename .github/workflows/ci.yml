@@ -52,3 +52,6 @@ jobs:
           LINK=$(docker exec elsa python -m ai_tutor make-link ci CI --base http://127.0.0.1:8000 2>/dev/null | tail -1)
           test "$(curl -s -o /dev/null -w '%{http_code}' "$LINK")" = 303
           docker logs elsa 2>&1 | tail -20
+      - name: Cleanup
+        if: always()
+        run: docker rm -f elsa || true
