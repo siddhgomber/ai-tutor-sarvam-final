@@ -70,14 +70,22 @@ any time from the console (Settings).
 On any Linux VM with Docker (a small one, say 2 vCPU and 2 GB RAM, is a reasonable start for the pilot):
 
 ```bash
-git clone https://github.com/sobbify/ai-tutor.git && cd ai-tutor
+git clone https://github.com/siddhgomber/ai-tutor-sarvam-final.git && cd ai-tutor-sarvam-final
+python3 run.py --setup-env        # writes backend/.env with OPENAI_API_KEYS and SARVAM_API_KEY
 cp docker.env.example .env
-# Edit .env: OPENAI_API_KEYS, SARVAM_API_KEY, POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g.
-# `openssl rand -base64 36`), and for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
+# Edit .env: POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g. `openssl rand -base64 36`), and
+# for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
 # ENTRY_LINK_SECRET is optional: leave it empty and the app makes its own key.
 docker compose up -d --build
 docker compose logs -f app        # wait for "startup", then Ctrl+C
+docker compose exec app python -m ai_tutor audio-check   # the keys reached the app and work
 ```
+
+**Where the keys come from:** the app container reads `backend/.env` (the same file the app uses
+locally) and `.env` next to `docker-compose.yml`. If both set a key, `backend/.env` wins, even when its
+value is empty. Neither file is copied into the image. Docker reads them when it *creates* the
+container, so after editing either one run `docker compose up -d --force-recreate app`; a plain
+`docker compose restart` keeps the old values.
 
 Then remove the `ADMIN_BOOTSTRAP_*` lines from `.env` (or create admins with
 `docker compose exec app python -m ai_tutor create-admin <name>` instead).

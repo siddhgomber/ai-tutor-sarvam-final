@@ -24,6 +24,11 @@ to what she said before the next line.
 **Nothing lost.** Every reply and hint is saved with the run (migration 0010), so a reload, a lost
 connection or a restart picks up mid-line; replies carry an id so a resend is never counted twice.
 
+**Docker reads backend/.env.** The app container now reads the keys from `backend/.env` (and `.env`
+next to `docker-compose.yml`; `backend/.env` wins), so keys set with `python run.py --setup-env` work in
+Docker too. Before, only `.env` was read, and `scripts/docker-check.ps1` copied the keys into it once,
+so keys added later never arrived.
+
 **VANI — Voice Assistant for Natural Interactions.** The app is renamed (ELSA → VANI) and follows the
 final VANI design:
 - Meet VANI: the blue mark, "Voice Assistant for Natural Interactions", how a practice goes in three

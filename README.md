@@ -188,7 +188,9 @@ on SQLite in `/app/backend/data`, and logs `database_fallback_sqlite`. That data
 unless the folder is on a volume. `GET /api/ready` reports `database_kind` and `database_fallback`.
 A configured PostgreSQL that is still starting is retried for a minute (`DATABASE_WAIT_SECONDS`). It
 never silently switches to SQLite, so the data can't end up split between two databases.
-`docker compose up` runs PostgreSQL 16 next to the app.
+`docker compose up` runs PostgreSQL 16 next to the app. The app container reads your keys from
+`backend/.env` (and `.env` next to `docker-compose.yml`). After changing them, run
+`docker compose up -d --force-recreate app`.
 
 **Deploying:** [`docs/DEPLOY.md`](docs/DEPLOY.md) covers Docker Compose on a server (with HTTPS),
 the Render blueprint (`render.yaml`), the first admin, backups and a go-live checklist.
