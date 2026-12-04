@@ -1,17 +1,16 @@
-"""Gemini key pool — ported from the Live tutor. Round-robin over (key, endpoint) candidates;
-keys that fail auth are parked. Supports Gemini API keys, Vertex express keys and Vertex ADC."""
+"""OpenAI key pool for GPT-6 Luna. Round-robin over the configured keys; keys that fail auth are parked
+until one of them works again. Keys stay on the server: they are only ever logged masked."""
 
 from __future__ import annotations
 
 import itertools
 import json
-import os
 import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from google import genai
+    from openai import AsyncOpenAI
 
 
 def parse_keys(raw: str | None) -> list[str]:
@@ -19,7 +18,10 @@ def parse_keys(raw: str | None) -> list[str]:
     if not raw:
         return []
     raw = raw.strip()
-    items: list[Any] = json.loads(raw) if raw.startswith("[") else raw.replace("\n", ",").split(",")
+    try:
+        items: list[Any] = json.loads(raw) if raw.startswith("[") else raw.replace("\n", ",").split(",")
+    except ValueError:
+        items = raw.strip("[]").replace("\n", ",").split(",")
     keys = [str(k).strip().strip('"').strip("'") for k in items]
     return [k for k in keys if k]
 
@@ -30,42 +32,30 @@ def mask(key: str) -> str:
 
 @dataclass(frozen=True)
 class Candidate:
-    key: str | None  # None = Vertex with Application Default Credentials
-    vertex: bool
-    api_version: str = "v1beta"
+    key: str = ""
 
     @property
     def label(self) -> str:
-        if self.key is None:
-            return f"ADC ({os.getenv('GOOGLE_CLOUD_PROJECT')})"
-        return f"{mask(self.key)} ({'vertex' if self.vertex else 'gemini-api'})"
+        return mask(self.key)
 
-    def client(self) -> genai.Client:
-        from google import genai
-        from google.genai import types
+    def __repr__(self) -> str:  # never print a key, even in a traceback
+        return f"Candidate({self.label})"
 
-        if self.key is None:
-            return genai.Client(
-                vertexai=True,
-                project=os.getenv("GOOGLE_CLOUD_PROJECT"),
-                location=os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"),
-            )
-        if self.vertex:
-            return genai.Client(vertexai=True, api_key=self.key)
-        return genai.Client(api_key=self.key, http_options=types.HttpOptions(api_version=self.api_version))
+    def client(self, timeout: float = 30.0) -> AsyncOpenAI:
+        from openai import AsyncOpenAI
+
+        # Our own loop tries the next model and key, so the SDK's retries would only add delay.
+        return AsyncOpenAI(api_key=self.key, timeout=timeout, max_retries=0)
 
 
 class KeyPool:
-    def __init__(self, keys: list[str], backend: str = "auto", api_version: str = "v1beta") -> None:
-        if backend == "vertex-adc":
-            self._all = [Candidate(None, True, api_version)]
-        else:
-            modes = {"gemini": [False], "vertex": [True]}.get(backend, [False, True])
-            self._all = [Candidate(k, v, api_version) for k in keys for v in modes]
+    def __init__(self, keys: list[str], timeout: float = 30.0) -> None:
+        self._all = [Candidate(k) for k in dict.fromkeys(keys)]
         self._bad: set[Candidate] = set()
         self._cycle = itertools.cycle(self._all) if self._all else None
         self._lock = threading.Lock()
-        self._clients: dict[Candidate, genai.Client] = {}
+        self._clients: dict[Candidate, AsyncOpenAI] = {}
+        self.timeout = timeout
 
     def __len__(self) -> int:
         return len(self._all)
@@ -80,11 +70,11 @@ class KeyPool:
             healthy = [c for c in ordered if c not in self._bad]
             return healthy or ordered
 
-    def client(self, c: Candidate) -> genai.Client:
-        # Hold one client per candidate for the app's lifetime (GC would close in-flight clients).
+    def client(self, c: Candidate) -> Any:
+        # One client per key for the app's lifetime (it keeps its connection pool warm).
         with self._lock:
             if c not in self._clients:
-                self._clients[c] = c.client()
+                self._clients[c] = c.client(self.timeout)
             return self._clients[c]
 
     def mark_bad(self, c: Candidate) -> None:
@@ -97,10 +87,6 @@ class KeyPool:
 
 
 def model_list(spec: str | list[str] | tuple[str, ...]) -> list[str]:
-    """ "gemini-flash-latest, gemini-flash-lite-latest" → both, in order (a fallback chain).
-
-    Free-tier keys have a small daily quota *per model*, so when one model is used up (429) the next
-    one still answers.
-    """
+    """ "gpt-6-luna, gpt-6-luna-mini" → both, in order (a fallback chain)."""
     items = spec.split(",") if isinstance(spec, str) else list(spec)
     return [m.strip() for m in items if m.strip()]

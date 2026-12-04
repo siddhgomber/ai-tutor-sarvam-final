@@ -5,10 +5,12 @@ import { renderRoute, testApi } from '@/test/utils';
 describe('Progress', () => {
   it('shows the empty state before any moment is finished', async () => {
     renderRoute('/progress');
-    expect(await screen.findByRole('heading', { name: 'Nothing here yet' })).toBeInTheDocument();
-    expect(screen.getByText('Each finished moment fills a part of the bar.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Start Morning Greeting' })).toHaveAttribute('href', '/moments/morning-greeting/learn');
-    expect(screen.getByText('Only you can see this.')).toBeInTheDocument();
+    expect(await screen.findByText('Finish your first moment to see your progress here.')).toBeInTheDocument();
+    const first = screen.getByRole('heading', { name: 'Morning Greeting at Drop-off' }).closest('li') as HTMLElement;
+    expect(first).toHaveTextContent('Not started yet');
+    expect(within(first).getByRole('link', { name: 'Start Morning Greeting at Drop-off' })).toHaveAttribute('href', '/moments/morning-greeting/learn');
+    expect(screen.getAllByText('Locked')).toHaveLength(4);
+    expect(screen.getByText('Only you can see this. Your centre head never does.')).toBeInTheDocument();
   });
 
   it('compares the first and latest attempt per moment', async () => {

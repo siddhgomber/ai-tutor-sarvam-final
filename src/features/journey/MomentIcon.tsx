@@ -72,6 +72,7 @@ export const MomentIcon = memo(function MomentIcon({
   state = 'open',
   size = 52,
   progress = 0,
+  halo = true,
   className,
 }: {
   icon: Icon;
@@ -79,15 +80,17 @@ export const MomentIcon = memo(function MomentIcon({
   size?: number;
   /** For the current moment: share of lines answered, drawn as a ring. */
   progress?: number;
+  /** The current moment's soft halo (off where the icon sits inside a card). */
+  halo?: boolean;
   className?: string;
 }) {
   const tone = TONES[icon];
   const locked = state === 'locked';
   const current = state === 'current';
-  const ring = current && progress > 0;
+  const ring = current && halo && progress > 0;
   return (
     <span className={cn('relative inline-flex shrink-0', className)} style={{ width: size, height: size }} aria-hidden="true">
-      {current && <span className={cn('absolute rounded-full', ring ? '-inset-[6px] bg-halo' : '-inset-[7px] bg-halo')} />}
+      {current && halo && <span className={cn('absolute rounded-full', ring ? '-inset-[6px] bg-halo' : '-inset-[7px] bg-halo')} />}
       {ring && (
         <svg className="absolute -inset-[6px]" viewBox="0 0 64 64" width={size + 12} height={size + 12} focusable="false">
           {/* Four short marks on the ring: she is part-way through. */}
@@ -95,7 +98,7 @@ export const MomentIcon = memo(function MomentIcon({
         </svg>
       )}
       <span
-        className={cn('dim-in-dark relative flex size-full items-center justify-center rounded-full', current && 'bg-action text-on-action', locked && 'bg-panel text-quiet-2')}
+        className={cn('dim-in-dark relative flex size-full items-center justify-center rounded-full', current && 'bg-action text-on-action', locked && 'bg-locked-well text-quiet-2')}
         style={current || locked ? undefined : { background: tone.well, color: tone.ink }}
       >
         <svg viewBox="0 0 24 24" width={Math.round(size * 0.47)} height={Math.round(size * 0.47)} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" focusable="false">

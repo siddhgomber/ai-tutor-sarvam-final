@@ -1,4 +1,4 @@
-import { geminiVoiceAvailable } from './audio/voice';
+import { serverVoiceAvailable } from './audio/voice';
 
 /**
  * The talking 3D parent (features/conversation/TalkingParent.tsx). On by default where the phone
@@ -39,9 +39,9 @@ export function canDraw3d(): boolean {
 }
 
 /**
- * Show the 3D parent? Only with Gemini's voice: its mouth follows real audio, and the browser's
+ * Show the 3D parent? Only with the server's (Bulbul) voice: its mouth follows real audio, and the browser's
  * built-in voice can't be routed through it (the illustrated portrait animates for that instead).
  */
 export function wants3dAvatar(): boolean {
-  return avatar3dPref() && geminiVoiceAvailable() && canDraw3d();
+  return avatar3dPref() && serverVoiceAvailable() && canDraw3d();
 }

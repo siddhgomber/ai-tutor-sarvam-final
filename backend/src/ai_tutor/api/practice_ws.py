@@ -2,11 +2,11 @@
 
 ``/ws/practice/{moment}`` — a reply to the current line:
 
-    client → {"type":"start","turnId":"..."}            first message, within 10 s
+    client → {"type":"start","turnId":"...","replyId":"..."}  first message, within 10 s
     server → {"type":"ready","live":true|false}         start streaming
     client → binary PCM16 mono 16 kHz frames            while she speaks (≤ 16 KiB each)
-    server → {"type":"live","on":true|false}            Gemini Live connected / unavailable
-    server → {"type":"caption","text":"..."}            running transcript, when Gemini sends one
+    server → {"type":"live","on":true|false}            Saaras streaming connected / unavailable
+    server → {"type":"caption","text":"..."}            running transcript, as Saaras sends it
     client → {"type":"stop"} | {"type":"cancel"}
     server → {"type":"reply","reply":{...Reply}}        then closes (1000)
     server → {"type":"error","code":"...","message":"..."} then closes
@@ -15,7 +15,7 @@
 ``{"type":"story","story":{...Story}}`` result.
 
 Security: same checks as the HTTP API — Origin must be this site (or an allowed/embedding origin),
-the HttpOnly learner cookie must be valid and she must have accepted how ELSA works; results are
+the HttpOnly learner cookie must be valid and she must have accepted how VANI works; results are
 rate-limited per learner, the stream is size-capped, and at most two sockets per learner are open.
 Audio and transcripts are never logged.
 """
@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 from collections import Counter
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,21 +36,21 @@ from starlette.websockets import WebSocketState
 from ..deps import AppState, learner_for_token
 from ..logs import log
 from ..models import Learner
-from ..services.audio import LISTEN_RATE, pcm_to_wav
-from ..services.evaluator import Evaluation, EvaluationUnavailable, Evaluator
+from ..services.audio import LISTEN_RATE
+from ..services.evaluator import EvaluationUnavailable
 from ..services.journey import Journey
 from ..services.learner import save_story
-from ..services.listen import Listener, LiveSpec, PresetEvaluator, grounding, reply_spec, story_spec
-from ..services.story import StoryResult
+from ..services.listen import Heard, Listener, SpeechUnavailable
 
 router = APIRouter()
 
 MAX_FRAME = 16 * 1024
 START_TIMEOUT = 10.0
-LIVE_GRACE = 8.0  # after Stop, wait this long at most for Gemini Live's result (usually ~1 s)
+LIVE_GRACE = 5.0  # after Stop, wait this long at most for Saaras' final transcript (usually well under 1 s)
 MAX_SOCKETS_PER_LEARNER = 2
 _open_sockets: Counter[int] = Counter()
 
+REPLY_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 POLICY_VIOLATION = 1008
 TRY_AGAIN_LATER = 1013
 
@@ -132,7 +133,7 @@ def client_error(exc: HTTPException) -> ClientError:
 
 
 class Bridge:
-    """Receive her audio while she speaks, relay it to Gemini Live, then produce one result."""
+    """Receive her audio while she speaks, relay it to Saaras for live captions, then produce one result."""
 
     result_type = "reply"
     max_seconds_attr = "max_listen_seconds"
@@ -146,13 +147,13 @@ class Bridge:
         self.pcm = bytearray()
         self.max_bytes = int(getattr(st.settings, self.max_seconds_attr)) * LISTEN_RATE * 2
         self.caption = ""
-        self.live_result: Any = None
+        self.heard: str | None = None  # Saaras' final transcript, when the stream answered the flush in time
         self.queue: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.live_done = asyncio.Event()
         self._send_lock = asyncio.Lock()
 
-    # Subclasses: validate the start message → the Live spec; turn the captured audio into a result.
-    async def prepare(self, start: dict[str, Any]) -> LiveSpec:
+    # Subclasses: validate the start message; turn the captured audio into a result.
+    async def prepare(self, start: dict[str, Any]) -> None:
         raise NotImplementedError
 
     async def finish(self) -> dict[str, Any]:
@@ -174,11 +175,11 @@ class Bridge:
     async def run(self) -> None:
         live_task: asyncio.Task[None] | None = None
         try:
-            spec = await self.prepare(await self._first_message())
+            await self.prepare(await self._first_message())
             if not self.st.limits["replies"].allow(f"learner:{self.learner_id}"):
                 raise ClientError("rate_limited", "Too many requests. Please wait a moment and try again.")
             if self.listener is not None:
-                live_task = asyncio.create_task(self._live(spec))
+                live_task = asyncio.create_task(self._live())
             await self.send({"type": "ready", "live": self.listener is not None})
             if not await self._stream():
                 return  # cancelled or disconnected: nothing is stored
@@ -234,10 +235,10 @@ class Bridge:
                     await self.ws.close(code=1000)
                 return False
 
-    async def _live(self, spec: LiveSpec) -> None:
+    async def _live(self) -> None:
         assert self.listener is not None
         try:
-            async with self.listener.open(spec) as session:
+            async with self.listener.open() as session:
                 await self.send({"type": "live", "on": True})
 
                 async def pump() -> None:
@@ -248,72 +249,90 @@ class Bridge:
                 pumper = asyncio.create_task(pump())
                 try:
                     async for event in session.events():
-                        if isinstance(event, str):
-                            self.caption = f"{self.caption}{event}"
-                            await self.send({"type": "caption", "text": self.caption.strip()})
-                        else:
-                            self.live_result = event
+                        if isinstance(event, Heard):
+                            if event.complete:
+                                self.heard = event.text
+                            else:
+                                log.info("listen_incomplete")  # the recording is transcribed again
                             break
+                        self.caption = event
+                        await self.send({"type": "caption", "text": self.caption.strip()})
                 finally:
                     pumper.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await pumper
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 - Live is the fast path; the audio is still checked
+        except Exception as exc:  # noqa: BLE001 - streaming is the fast path; the audio is still transcribed
             log.warning("listen_unavailable", error=type(exc).__name__)
             await self.send({"type": "live", "on": False})
         finally:
             self.live_done.set()
 
-    def wav(self) -> bytes | None:
-        return pcm_to_wav(bytes(self.pcm), LISTEN_RATE) if self.pcm else None
+    async def transcript(self) -> str:
+        """Her words: the stream's final transcript, else the recording sent to Saaras' REST endpoint.
+        In offline mode (no Saaras at all) there is none, and the rules checker uses its demo reply."""
+        if self.heard is not None:
+            return self.heard
+        transcriber = self.st.transcriber
+        if transcriber is None or not self.pcm:
+            # Offline demo only (rules checker): there is no speech recognition to trust or replace.
+            return self.caption.strip() if self.st.evaluator.name == "rules" else ""
+        try:
+            return await transcriber.transcribe_pcm(bytes(self.pcm))
+        except SpeechUnavailable:
+            raise ClientError("unavailable", "Couldn’t hear that just now. Please try again.") from None
 
 
 class ReplyBridge(Bridge):
     turn_id = ""
+    reply_id: str | None = None
+    saved: dict[str, Any] | None = None  # the result of a reply already received (a resend)
 
-    async def prepare(self, start: dict[str, Any]) -> LiveSpec:
+    async def prepare(self, start: dict[str, Any]) -> None:
         turn_id = start.get("turnId")
         if not isinstance(turn_id, str) or not 0 < len(turn_id) <= 64 or self.moment_id is None:
             raise ClientError("bad_request", "Please try again.")
-        self.turn_id = turn_id
+        reply_id = start.get("replyId")
+        if reply_id is not None and not (isinstance(reply_id, str) and REPLY_ID.fullmatch(reply_id)):
+            raise ClientError("bad_request", "Please try again.")
+        self.turn_id, self.reply_id = turn_id, reply_id
         async with self.st.db.sessionmaker() as db:
+            journey = self._journey(db, await self.learner(db))
             try:
-                ctx = await self._journey(db, await self.learner(db)).line_context(self.moment_id, turn_id)
+                await journey.line_context(self.moment_id, turn_id)
             except HTTPException as exc:
-                raise client_error(exc) from None
-        return reply_spec(ctx)
+                # The line moved on: fine only for a resend of a reply already received. Then nothing is
+                # streamed to Saaras (it would only be paid for); the saved result is returned on Stop.
+                saved = await journey.resent(self.moment_id, reply_id) if reply_id else None
+                if saved is None or exc.status_code != status.HTTP_409_CONFLICT:
+                    raise client_error(exc) from None
+                self.saved = saved.model_dump(mode="json", by_alias=True)
+                self.listener = None
 
     def _journey(self, db: Any, learner: Learner) -> Journey:
-        return Journey(db, learner, tz=self.st.settings.school_timezone)
+        return Journey(db, learner, tz=self.st.settings.school_timezone, ref_salt=self.st.link_secret)
 
     async def finish(self) -> dict[str, Any]:
         assert self.moment_id is not None
-        audio = self.wav()
-        # Gemini Live's result when it arrived in time, else the regular evaluator on the audio we
-        # still hold in memory. Either way the audio is dropped when this socket closes.
-        evaluator: Evaluator = self.st.evaluator
-        if isinstance(self.live_result, Evaluation):
-            check = grounding(self.live_result.transcript, self.caption)
-            if check == "silence":
-                evaluator = PresetEvaluator(Evaluation(heard=False, transcript="", positives=[], fix=None))
-            elif check == "ok":
-                evaluator = PresetEvaluator(self.live_result)
-            else:
-                log.info("listen_result_doubtful")  # no text logged
+        if self.saved is not None:
+            return self.saved
         async with self.st.db.sessionmaker() as db:
+            journey = self._journey(db, await self.learner(db))
             try:
-                out = await self._journey(db, await self.learner(db)).reply(
+                out = await journey.reply(
                     self.moment_id,
-                    evaluator,
+                    self.st.evaluator,
                     turn_id=self.turn_id,
-                    audio=audio,
-                    mime="audio/wav" if audio else None,
-                    transcript=self.caption.strip() or None,
+                    hear=self.transcript,  # only once the line and the reply id have been checked
+                    audio=bool(self.pcm),
+                    reply_id=self.reply_id,
                 )
             except HTTPException as exc:
                 await db.rollback()
                 raise client_error(exc) from None
             await db.commit()
+        # The audio is dropped when this socket closes; only the transcript was ever used.
         return out.model_dump(mode="json", by_alias=True)
 
 
@@ -321,29 +340,23 @@ class StoryBridge(Bridge):
     result_type = "story"
     max_seconds_attr = "max_story_seconds"
 
-    async def prepare(self, start: dict[str, Any]) -> LiveSpec:
+    async def prepare(self, start: dict[str, Any]) -> None:
         async with self.st.db.sessionmaker() as db:
             if (await self.learner(db)).consented_at is None:
-                raise ClientError("consent_required", "Please read and accept how ELSA works first")
-        return story_spec()
+                raise ClientError("consent_required", "Please read and accept how VANI works first")
 
     async def finish(self) -> dict[str, Any]:
-        result: StoryResult | None = self.live_result if isinstance(self.live_result, StoryResult) else None
-        if result is not None and result.heard and grounding(result.transcript, self.caption) != "ok":
-            result = None  # names are removed from its transcript, so only re-check, never mark silent
-        evaluator = "gemini-live"
-        if result is None:
-            evaluator = self.st.story_coach.name
-            try:
-                result = await self.st.story_coach.coach(
-                    audio=self.wav(), mime_type="audio/wav", transcript_hint=self.caption.strip() or None
-                )
-            except EvaluationUnavailable:
-                raise ClientError("unavailable", "Couldn’t listen to that just now. Please try again.") from None
+        words = await self.transcript()
+        coach = self.st.story_coach
         async with self.st.db.sessionmaker() as db:
             learner = await self.learner(db)
+            ref = Journey(db, learner, ref_salt=self.st.link_secret).teacher_ref()
+            try:
+                result = await coach.coach(words, audio=bool(self.pcm), teacher_ref=ref)
+            except EvaluationUnavailable:
+                raise ClientError("unavailable", "Couldn’t listen to that just now. Please try again.") from None
             out = await save_story(
-                db, learner, result, typed=False, evaluator=evaluator, tz=self.st.settings.school_timezone
+                db, learner, result, typed=False, evaluator=coach.name, tz=self.st.settings.school_timezone
             )
             await db.commit()
         return out.model_dump(mode="json", by_alias=True)

@@ -45,7 +45,7 @@ export interface Look {
 export function lookFor(character: Character): Look {
   const name = `${character.name} ${character.role}`.toLowerCase();
   const h = hash(character.name);
-  const kind = /\belsa\b|coach/.test(name) ? 'coach' : /father|dad|\bmr\b|uncle|grandfather|\bsir\b/.test(name) ? 'man' : 'woman';
+  const kind = /\bvani\b|\belsa\b|coach/.test(name) ? 'coach' : /father|dad|\bmr\b|uncle|grandfather|\bsir\b/.test(name) ? 'man' : 'woman';
   return {
     kind,
     skin: kind === 'coach' ? SKIN[1] : (SKIN[h % SKIN.length] ?? SKIN[0]),

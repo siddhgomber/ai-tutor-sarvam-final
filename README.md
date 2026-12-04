@@ -1,15 +1,21 @@
-# ELSA — AI English speaking tutor (MVP)
+# VANI — AI English speaking tutor (MVP)
 
 .[![CI](https://github.com/sobbify/ai-tutor/actions/workflows/ci.yml/badge.svg)](https://github.com/sobbify/ai-tutor/actions/workflows/ci.yml)
 
 A private English speaking coach for EuroKids teachers, inside Buddy's World. Teachers rehearse
 real moments with parents — drop-off, pick-up, parent meetings, worried parents — in a 15-day
-programme: a short Learn step, a voice role-play with an AI parent (Gemini Live, realtime), one
-grammar fix and tip at a time, never a grade, never an accent judgement. Only she sees her practice.
-Her voice goes to Gemini live and is **never recorded or stored** — only transcripts are saved.
+programme: a short Learn step, a voice role-play with an AI parent who answers what she actually
+said, hints when she slips (she tries the line again, up to three times), never a grade, never an
+accent judgement. Only she sees her practice. Her voice goes live to Sarvam Saaras for transcription
+and is **never recorded or stored** — only transcripts are saved.
+
+**The stack:** Sarvam **Saaras v4** hears her (speech to text, verbatim, Indian English) → OpenAI
+**GPT-6 Luna** checks the grammar, writes three hints and the parent's next line (one structured
+answer, nothing stored at OpenAI) → Sarvam **Bulbul v4 Flash** speaks the coach's praise and the
+parent's line (English only, each sentence recorded once and replayed free).
 A database console at `/admin` manages content and operations.
 
-**What's built against the PRD (FR-1 … FR-40):** see [`docs/ELSA-MVP.md`](docs/ELSA-MVP.md).
+**What's built against the PRD (FR-1 … FR-40):** see [`docs/VANI-MVP.md`](docs/VANI-MVP.md).
 
 Teacher screens: Welcome (consent, hardest moment, first chat) · Home (day N
 of 15, today's moment, streak, 3-week map, Rehearse Anytime) · Learn · Role-play (speak or type) ·
@@ -19,10 +25,10 @@ Phrasebook (offline) · Certificate · Settings and privacy (reminder time, quie
 ```
 ai-tutor-app/
 ├── src/              React app (learner screens 02–17 from the Figma file + the /admin console)
-├── backend/          FastAPI service, PostgreSQL/SQLite, Alembic migrations, Gemini Live audio + evaluation
+├── backend/          FastAPI service, PostgreSQL/SQLite, Alembic migrations, Sarvam + GPT-6 Luna
 ├── content/          moments.json: the practice scripts (draft, academic-team review; seeded on first start,
 │                     pushed into existing databases when its "version" goes up)
-├── docs/ELSA-MVP.md  PRD requirement-by-requirement status
+├── docs/VANI-MVP.md  PRD requirement-by-requirement status
 ├── run.py            one-command launcher (dev or production-style)
 ├── purge.py          removes everything run.py installed/generated (keys + database kept unless asked)
 ├── Dockerfile        production image (builds the frontend, runs as non-root)
@@ -39,7 +45,8 @@ python run.py
 
 The first run:
 
-1. writes `backend/.env`. Paste your Gemini key(s), or press Enter to use the offline checker.
+1. writes `backend/.env` (git-ignored, readable only by you). Paste your OpenAI key(s) for GPT-6 Luna
+   and your Sarvam key (typed hidden), or press Enter to use the offline checker.
 2. installs the Python and npm packages.
 3. migrates the database (SQLite in `backend/data/`).
 4. asks you to create the first **console admin**.
@@ -75,7 +82,7 @@ link has no centre can't start or join a group.
 The backend checks the signature and both values, creates or updates that learner, and sets an
 HttpOnly session cookie. It then redirects to the bare app URL, so nothing stays in the address
 bar. There is no sign-in screen and no reports API back out. Without a valid cookie, pages show
-"Session not available — open ELSA again from the app". First-time teachers land on the Welcome
+"Session not available — open VANI again from the app". First-time teachers land on the Welcome
 screens.
 
 Reminders are sent by the host app: it polls `GET /api/host/nudges` with `Authorization: Bearer
@@ -121,7 +128,7 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   **Practise** (Tell me what happened, Rehearse now, her hardest moment, anytime moments),
   **Phrasebook**, and **Me** (streak, practice days, moments done, lines saved; then progress,
   certificate and settings). Moments use colourful illustrated icons (`journey/MomentGlyph.tsx`).
-- **The role-play is a video call** (the layout of the Gemini Live tutor's call screen): call
+- **The role-play is a video call**: call
   timer; the parent on screen with her own camera picture-in-picture (off by default, never sent or
   recorded); a **live transcript** of both sides — her words appear as she speaks; a **correction
   card** that floats up with the slip marked in her words (red, wavy), a badge for the kind of slip
@@ -130,14 +137,14 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   (camera, captions, mic with a live level ring / Continue, type, leave). Every fix stores its
   category (migration 0004).
 - **Talking 3D parents** ([`@interviewflowai/talking-avatar`](https://talking-avatar.dev), MIT;
-  Microsoft Rocketbox avatars, MIT): the parent is a 3D head whose lips follow the line's Gemini
+  Microsoft Rocketbox avatars, MIT): the parent is a 3D head whose lips follow the line's Bulbul
   voice, drawn over the moment's illustrated scene (school gate, classroom, office, phone call,
   Diwali). Mothers use the built-in female head, fathers the male one.
   - Lip sync runs **in the browser** from the audio; nothing is sent anywhere. The lip-sync model
     and both heads are bundled and served by this app (no CDN).
   - The code (three.js included) loads lazily on the Learn step and role-play only.
-  - It needs WebGL 2 and Gemini's voice. Otherwise (and while it loads, and if it fails, and for
-    ELSA) the **illustrated, animated portrait** shows instead (`features/conversation/Portrait.tsx`).
+  - It needs WebGL 2 and the server's (Bulbul) voice. Otherwise (and while it loads, and if it fails, and for
+    VANI) the **illustrated, animated portrait** shows instead (`features/conversation/Portrait.tsx`).
     That portrait blinks, talks and follows the line's mood (calm / worried / upset).
   - Settings → Appearance → "Talking 3D parents" turns it off on older phones.
   - A line with a `videoUrl` (set in Content) shows that video instead, with the line as captions.
@@ -150,14 +157,25 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   phones, a mistake-free reply gets a small sparkle, finishing a moment or earning the certificate
   throws confetti, and loading shows shimmering placeholders. All motion turns off under
   "reduce motion".
-- Realtime audio, as in the Live tutor: an AudioWorklet (`public/pcm-recorder-worklet.js`)
-  downsamples the mic to PCM16 16 kHz and `useLiveReply` streams it over a WebSocket while the
-  teacher speaks. Gemini Live hears the reply as it's said, so the transcript shows ~0.5 s and the
-  feedback ~1 s after Stop. If sockets are blocked (or in the demo build) the app records with
-  `MediaRecorder` and uploads instead. The mic is released on stop, Start Over and leaving the page.
-- Voice: the parent's lines, model replies and grammar fixes play in Gemini's native voices
-  (`lib/speech.ts` → `POST /api/tutor/voice`, prefetched so they start instantly). The browser's
-  speech synthesis is the fallback.
+- Realtime audio: an AudioWorklet (`public/pcm-recorder-worklet.js`) downsamples the mic to PCM16
+  16 kHz and `useLiveReply` streams it over a WebSocket while the teacher speaks. The server relays it
+  to Saaras v4 streaming, so captions appear as she talks; on Stop it flushes and GPT-6 Luna checks
+  the finished transcript. If sockets are blocked (or in the demo build) the app records with
+  `MediaRecorder` and uploads instead (Saaras REST). The mic is released on stop, Start Over and
+  leaving the page. Each recording carries a reply id, so a resend after a dropped connection is
+  never checked or counted twice.
+- **Retries and hints (RESPONSELEVEL):** a reply with a slip doesn't move the conversation on. A
+  text reprompt ("Almost! Have another go…", never spoken) says how many small things to fix, and
+  she can reveal hints one tap at a time — 1 vague, 2 a little more helpful, 3 more helpful but not
+  the answer, 4 the answer. How many she may reveal is `(10 − RESPONSELEVEL) ÷ 2`, rounded down, at
+  most 4. RESPONSELEVEL is hidden, 0–10, starts at 5 for every run and moves +1 (right first time),
+  0 (right after a retry), −1 (a slip, an off-topic reply, or needing the answer — once per line).
+  After three tries with a slip the answer and every fix are shown and the parent carries on. Every
+  step is saved with the run, so a reload, a lost connection or a restart picks up exactly there.
+- Voice: the parent's lines (including her adaptive reply to what the teacher said), the coach's
+  praise, model replies and grammar fixes play in Bulbul v4 Flash, English only (`lib/speech.ts` →
+  `POST /api/tutor/voice`, prefetched so they start instantly). The browser's speech synthesis is
+  the fallback.
 
 ## Backend
 
@@ -194,19 +212,26 @@ the Render blueprint (`render.yaml`), the first admin, backups and a go-live che
   HTTPS. The production build also sets a strict Content-Security-Policy.
 - Logs are structured JSON with request IDs. Transcripts, audio, query strings and secrets are
   never logged. API docs are off in production.
-- Results are never invented: if Gemini fails, the reply gets a 502 "try again" and nothing is
-  stored.
+- Keys (`OPENAI_API_KEYS`, `SARVAM_API_KEY`) live only on the server: `backend/.env` (git-ignored)
+  or the host's secret settings. They never reach the browser, a `VITE_` variable or a log (keys are
+  masked). OpenAI requests use `store: false` and a salted hash of the learner as `safety_identifier`.
+- Her words reach GPT-6 Luna fenced between random markers, with a strict JSON schema, plain prompt
+  injections caught before the model, the free moderation check alongside, and every field checked
+  again afterwards (spoken lines must be English; hints must never contain the answer).
+- Results are never invented: if OpenAI or Sarvam fails, the reply gets a 502 "try again" and
+  nothing is stored.
 
 ## Quality
 
-- **Backend:** 99 pytest tests pass on SQLite **and** PostgreSQL 16 (realtime audio against a
-  fake Gemini Live; `ai-tutor audio-check` runs reply and story feedback against the real one —
-  results arrive 1.3–2.2 s after Stop). ruff and mypy `--strict` are clean, and migrations match
-  the models and run up and down.
+- **Backend:** 126 pytest tests pass on SQLite **and** PostgreSQL 16 (realtime audio, Saaras, Bulbul
+  and GPT-6 Luna against fakes; `ai-tutor audio-check` runs the whole stack against the real
+  services with your keys). ruff and mypy `--strict` are clean, and migrations match the models and
+  run up and down.
 - **Feedback quality:** `backend/evals/` holds 42 scripted teacher replies (tense, agreement,
   articles, prepositions, word order, Indian English that must *not* be "fixed", fillers, Hindi,
-  a blunt reply, an off-topic reply, a prompt injection, silence, several slips in one reply). `python -m evals.run_feedback_eval
-  --live` voices each one and runs it through the real Gemini Live coach.
+  a blunt reply, an off-topic reply, a prompt injection, silence, several slips in one reply).
+  `python -m evals.run_feedback_eval` runs them through GPT-6 Luna; `--live` first voices each one
+  with Bulbul and hears it with Saaras, like the app.
 - **Frontend:** 92 Vitest tests, a Playwright end-to-end flow, and axe WCAG 2.1 AA checks with
   0 violations on every learner and console screen — in light **and** dark.
 - **Google Lighthouse** (production build): Accessibility 100, Best Practices 100, SEO 100 and

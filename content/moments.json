@@ -1,6 +1,6 @@
 {
   "$comment": "Practice scripts (draft for academic-team review) — single source for the browser mock and the FastAPI backend. kind: programme (the 15-day course, by week) | anytime (rehearse on demand) | baseline (first friendly chat). minLevel: 1 calm · 2 surprise follow-up · 3 worried · 4 upset or fast-talking. knownFixes.pattern is a case-insensitive regex. Bump \"version\" to push script changes into existing databases.",
-  "version": 4,
+  "version": 5,
   "learner": {
     "firstName": "Priya"
   },
@@ -1214,15 +1214,15 @@
     },
     {
       "id": "hello-elsa",
-      "title": "Say Hello to ELSA",
+      "title": "Say Hello to VANI",
       "order": 9,
       "icon": "chat",
       "kind": "baseline",
       "week": null,
       "possessive": "her",
-      "scene": "A friendly first chat. Nothing is scored — ELSA just gets to know you.",
+      "scene": "A friendly first chat. Nothing is scored — VANI just gets to know you.",
       "character": {
-        "name": "ELSA",
+        "name": "VANI",
         "role": "Coach",
         "initials": "EL",
         "posterUrl": null
@@ -1231,7 +1231,7 @@
       "turns": [
         {
           "id": "he-1",
-          "parentLine": "Hi! I’m ELSA. It’s lovely to meet you. Tell me a little about your class.",
+          "parentLine": "Hi! I’m VANI. It’s lovely to meet you. Tell me a little about your class.",
           "hint": {
             "kind": "starters",
             "options": [

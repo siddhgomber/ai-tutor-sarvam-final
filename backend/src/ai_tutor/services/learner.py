@@ -22,6 +22,7 @@ from ..models import (
     Reply,
     Run,
     Story,
+    shown_reply,
 )
 from ..schemas import (
     CertificateOut,
@@ -178,7 +179,7 @@ async def allowed_source(db: AsyncSession, learner: Learner, text: str) -> str |
             if text == phrase.get("text"):
                 return "lesson"
     if await db.scalar(
-        select(Reply.id).join(Run).where(Run.learner_id == learner.id, Reply.fix_better == text).limit(1)
+        select(Reply.id).join(Run).where(Run.learner_id == learner.id, shown_reply(), Reply.fix_better == text).limit(1)
     ):
         return "fix"
     if await db.scalar(
@@ -191,7 +192,7 @@ async def allowed_source(db: AsyncSession, learner: Learner, text: str) -> str |
     replies = await db.execute(
         select(Reply.more_fixes, Reply.corrected)
         .join(Run)
-        .where(Run.learner_id == learner.id, Reply.fix_better.is_not(None))
+        .where(Run.learner_id == learner.id, shown_reply(), Reply.fix_better.is_not(None))
     )
     for more, corrected in replies:
         if text == corrected or any(m.better == text for m in slips_of(more)):
@@ -294,7 +295,7 @@ async def certificate(journey: Journey) -> CertificateOut:
 ENCOURAGEMENT_KEY = "encouragement"
 NUDGES = (
     "A quick practice? Five minutes is enough today.",
-    "Ready for today's moment? ELSA is here when you are.",
+    "Ready for today's moment? VANI is here when you are.",
     "One short role-play today keeps your English warm.",
 )
 LAST_NUDGE_HOUR = 20  # never after 8 pm

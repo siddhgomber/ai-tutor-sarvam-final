@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import io
-import re
 import wave
 from array import array
-from difflib import SequenceMatcher
 
-LISTEN_RATE = 16_000  # browser → Gemini Live: PCM16 mono 16 kHz (AudioWorklet downsampling)
-VOICE_RATE = 24_000  # Gemini Live → us: PCM16 mono 24 kHz
+LISTEN_RATE = 16_000  # browser → us → Saaras: PCM16 mono 16 kHz (AudioWorklet downsampling)
+VOICE_RATE = 24_000  # Bulbul → us → browser: PCM16 mono 24 kHz
 
 
 def pcm_to_wav(pcm: bytes, rate: int) -> bytes:
@@ -45,32 +43,8 @@ def duration_ms(pcm: bytes, rate: int) -> int:
     return len(pcm) * 1000 // (2 * rate)
 
 
-_WORD = re.compile(r"[a-z0-9']+")
-
-
-def words(text: str) -> list[str]:
-    return _WORD.findall(text.lower().replace("’", "'"))
-
-
-def similarity(expected: str, heard: str) -> float:
-    """0..1 similarity of the letters spoken, used to check Gemini read a line as written.
-
-    Letters rather than words: Gemini's transcripts sometimes glue words together ("settlequickly").
-    """
-    a, b = "".join(words(expected)), "".join(words(heard))
-    if not a or not b:
-        return 0.0
-    return SequenceMatcher(None, a, b, autojunk=False).ratio()
-
-
-def plausible_duration(text: str, ms: int) -> bool:
-    """Is ``ms`` of speech a believable reading of ``text``? (~2–4 words a second, plus a pause)"""
-    n = max(1, len(words(text)))
-    return n * 250 <= ms <= n * 550 + 1000
-
-
 def resample(pcm: bytes, src_rate: int, dst_rate: int) -> bytes:
-    """Linear-interpolation resampler for PCM16 mono (self-checks only; the browser does the real work)."""
+    """Linear-interpolation resampler for PCM16 mono (a voice at another rate, and the self-check)."""
     src = array("h")
     src.frombytes(pcm[: len(pcm) - len(pcm) % 2])
     if not src or src_rate == dst_rate:

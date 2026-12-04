@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { MomentSchema } from '@/types/tutor';
-import { ApiError } from '../types';
 import { createMockApi } from './mockApi';
 import { MOMENTS } from './content';
 import { memoryStore } from '@/test/utils';
 
 const api = (opts: Parameters<typeof createMockApi>[0] = {}) => createMockApi({ storage: memoryStore(), latencyMs: 0, onboarded: true, ...opts });
 
+/** Reply to every line until the run is complete (a slip is tried again, up to three tries). */
 async function playThrough(a: ReturnType<typeof api>, id: string, transcript: (i: number) => string | null = () => null, quick = false) {
   let run = await a.startRun(id, { quick });
   while (!run.completed) {
     const turnId = run.turnIds[run.turnIndex]!;
-    await a.submitReply(id, { turnId, audio: null, transcript: transcript(run.turnIndex) });
-    run = await a.advance(id);
+    const reply = await a.submitReply(id, { turnId, audio: null, transcript: transcript(run.turnIndex) });
+    run = reply.run!;
   }
   return run;
 }
@@ -53,8 +53,8 @@ describe('mock tutor API', () => {
     const a = api();
     const run = await a.startRun('morning-greeting');
     expect(run.turnIds).toEqual(MG_LEVEL_1);
-    await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: null });
-    await a.advance('morning-greeting');
+    const ok = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: 'Don’t worry, she will settle in quickly.' });
+    expect(ok.outcome).toBe('next');
     const resumed = await a.startRun('morning-greeting');
     expect(resumed.runNumber).toBe(run.runNumber);
     expect(resumed.turnIndex).toBe(1);
@@ -62,10 +62,9 @@ describe('mock tutor API', () => {
     expect((await a.getHome()).programme).toMatchObject({ daysPractised: 1, practisedToday: true });
   });
 
-  it('will not advance before the line has a reply, or accept another line', async () => {
+  it('will not accept another line', async () => {
     const a = api();
     await a.startRun('morning-greeting');
-    await expect(a.advance('morning-greeting')).rejects.toBeInstanceOf(ApiError);
     await expect(a.submitReply('morning-greeting', { turnId: 'mg-3', audio: null, transcript: 'Hello there' })).rejects.toMatchObject({
       code: 'conflict',
     });
@@ -110,7 +109,44 @@ describe('mock tutor API', () => {
     await a.startRun('morning-greeting');
     const reply = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: 'uh' });
     expect(reply.feedback.heard).toBe(false);
-    await expect(a.advance('morning-greeting')).rejects.toBeInstanceOf(ApiError);
+    expect(reply.outcome).toBe('not_heard');
+    expect((await a.getRun('morning-greeting'))?.replies).toEqual([]);
+  });
+
+  it('a slip is tried again with hints; after three tries the answer is shown and the line moves on', async () => {
+    const a = api();
+    await a.startRun('morning-greeting');
+    const said = 'Good morning. Don’t worry, she settle quickly.';
+    const first = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: said, replyId: 'r-0001-aaaa' });
+    expect(first).toMatchObject({ outcome: 'retry', triesLeft: 2, hintsAvailable: 3, mistakesCount: 1 });
+    expect(first.feedback.fix).toBeNull(); // the hints lead her to it
+    expect(first.reprompt).toContain('Have another go');
+    // A resend of the same reply is never counted twice.
+    const resent = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: said, replyId: 'r-0001-aaaa' });
+    expect(resent.attempt).toBe(1);
+    const h1 = await a.revealHint('morning-greeting', 'mg-1', 1);
+    expect(h1).toMatchObject({ number: 1, isAnswer: false, hintsUsed: 1 });
+    await expect(a.revealHint('morning-greeting', 'mg-1', 3)).rejects.toMatchObject({ code: 'conflict' });
+    expect(await a.revealHint('morning-greeting', 'mg-1', 1)).toEqual(h1);
+    // After a reload the line comes back with its hints.
+    const run = await a.getRun('morning-greeting');
+    expect(run?.replies[0]).toMatchObject({ outcome: 'retry', hintsUsed: 1, hints: [h1.text] });
+    await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: said });
+    const last = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: said });
+    expect(last).toMatchObject({ outcome: 'moved_on', answer: 'Good morning. Don’t worry, she will settle quickly.' });
+    expect(last.feedback.fix).not.toBeNull();
+    expect(last.followUp).toBeTruthy();
+    expect(last.run?.turnIndex).toBe(1);
+  });
+
+  it('a right reply is praised aloud and the parent answers with the next line', async () => {
+    const a = api();
+    await a.startRun('morning-greeting');
+    const ok = await a.submitReply('morning-greeting', { turnId: 'mg-1', audio: null, transcript: 'Don’t worry, she will settle in quickly.' });
+    const next = (await a.getMoment('morning-greeting')).turns.find((t) => t.id === 'mg-2')!.parentLine;
+    expect(ok.spoken).toMatch(/!/);
+    expect(ok.followUp?.endsWith(next)).toBe(true);
+    expect(ok.run?.turnIndex).toBe(1);
   });
 
   it('stories remove names and count as a practice day', async () => {
@@ -145,7 +181,7 @@ describe('mock tutor API', () => {
 
   it('survives corrupt storage', async () => {
     const store = memoryStore();
-    store.setItem('ai-tutor:mock:v2', '{not json');
+    store.setItem('ai-tutor:mock:v3', '{not json');
     const a = createMockApi({ storage: store, latencyMs: 0 });
     expect((await a.getProgress()).moments[0]!.status).toBe('available');
   });

@@ -1,4 +1,4 @@
-"""Snowflakes: ELSA's XP, earned per session like Duolingo's XP per lesson.
+"""Snowflakes: VANI's XP, earned per session like Duolingo's XP per lesson.
 
 Snowflakes reward effort only — finishing a role-play, saying a line again, telling a story,
 practising on a school day. They never depend on how well she spoke, so sharing them with her

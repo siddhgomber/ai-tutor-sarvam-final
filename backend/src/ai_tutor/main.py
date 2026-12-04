@@ -28,12 +28,12 @@ from .security.ratelimit import RateLimiter
 from .services.admin import upgrade_content
 from .services.bootstrap import bootstrap_admin
 from .services.content import seed_if_empty
-from .services.evaluator import Evaluator, GeminiEvaluator, RuleBasedEvaluator
-from .services.keys import KeyPool, model_list, parse_keys
+from .services.evaluator import Evaluator, LunaEvaluator, RuleBasedEvaluator
+from .services.keys import KeyPool, parse_keys
 from .services.link_secret import resolve_link_secret
-from .services.listen import GeminiLiveListener, Listener
-from .services.story import GeminiStoryCoach, RuleBasedStoryCoach
-from .services.voice import GeminiLiveSynthesizer, Synthesizer, VoiceService, cancel
+from .services.listen import Listener, SaarasListener, SaarasTranscriber, Transcriber
+from .services.story import LunaStoryCoach, RuleBasedStoryCoach, StoryCoach
+from .services.voice import BulbulSynthesizer, Synthesizer, VoiceService, cancel
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 CSRF_HEADER = "x-requested-with"
@@ -41,29 +41,50 @@ CSRF_VALUE = "ai-tutor"
 
 
 def build_pool(settings: Settings) -> KeyPool:
-    pool = KeyPool(parse_keys(settings.gemini_api_keys), settings.gemini_backend, settings.gemini_api_version)
-    if settings.evaluator == "gemini" and not len(pool):
-        log.warning("no_gemini_keys", hint="set GEMINI_API_KEYS in backend/.env or EVALUATOR=rules")
+    pool = KeyPool(parse_keys(settings.openai_api_keys), settings.openai_timeout_seconds)
+    if settings.evaluator == "luna" and not len(pool):
+        log.warning("no_openai_keys", hint="set OPENAI_API_KEYS in backend/.env (server only) or EVALUATOR=rules")
+    if settings.evaluator == "luna" and not settings.sarvam_api_key:
+        log.warning("no_sarvam_key", hint="set SARVAM_API_KEY in backend/.env (server only) or EVALUATOR=rules")
     return pool
 
 
 def build_evaluator(settings: Settings, pool: KeyPool) -> Evaluator:
     if settings.evaluator == "rules":
         return RuleBasedEvaluator()
-    return GeminiEvaluator(pool, settings.gemini_eval_model, settings.gemini_timeout_seconds)
+    return LunaEvaluator(
+        pool,
+        settings.openai_eval_model,
+        timeout=settings.openai_timeout_seconds,
+        moderation_model=settings.openai_moderation_model,
+    )
 
 
-def build_audio(settings: Settings, pool: KeyPool) -> tuple[Synthesizer | None, Listener | None]:
-    """Gemini Live voice + realtime listening, when keys are configured (offline mode: neither)."""
-    if settings.evaluator == "rules" or not len(pool):
+def build_story_coach(settings: Settings, pool: KeyPool) -> StoryCoach:
+    if settings.evaluator == "rules":
+        return RuleBasedStoryCoach()
+    return LunaStoryCoach(pool, settings.openai_eval_model)
+
+
+def build_audio(settings: Settings) -> tuple[Synthesizer | None, Listener | None]:
+    """Bulbul voice + Saaras realtime listening, when a Sarvam key is configured (offline mode: neither)."""
+    key = settings.sarvam_api_key.strip()
+    if settings.evaluator == "rules" or not key:
         return None, None
     synth = (
-        GeminiLiveSynthesizer(pool, settings.gemini_live_model, check_model=model_list(settings.gemini_eval_model)[-1])
-        if settings.voice_enabled
-        else None
+        BulbulSynthesizer(key, settings.sarvam_tts_model, pace=settings.voice_pace) if settings.voice_enabled else None
     )
-    listener = GeminiLiveListener(pool, settings.gemini_live_model) if settings.live_listen else None
+    listener = (
+        SaarasListener(key, settings.sarvam_stt_model, settings.sarvam_stt_mode) if settings.live_listen else None
+    )
     return synth, listener
+
+
+def build_transcriber(settings: Settings) -> Transcriber | None:
+    key = settings.sarvam_api_key.strip()
+    if settings.evaluator == "rules" or not key:
+        return None
+    return SaarasTranscriber(key, settings.sarvam_stt_model, settings.sarvam_stt_mode)
 
 
 async def wait_for_database(db: Database, seconds: float) -> None:
@@ -92,13 +113,16 @@ def create_app(
     *,
     evaluator: Evaluator | None = None,
     audio: tuple[Synthesizer | None, Listener | None] | None = None,
+    transcriber: Transcriber | None = None,
+    story_coach: StoryCoach | None = None,
 ) -> FastAPI:
-    """``evaluator`` / ``audio`` override the Gemini services (tests inject fakes)."""
+    """``evaluator`` / ``audio`` / ``transcriber`` / ``story_coach`` override the Sarvam and OpenAI services
+    (tests inject fakes)."""
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_json)
     db = Database(settings.database_url, settings.db_echo)
     pool = build_pool(settings)
-    synth, listener = audio if audio is not None else build_audio(settings, pool)
+    synth, listener = audio if audio is not None else build_audio(settings)
     app_state = AppState(
         settings=settings,
         db=db,
@@ -109,14 +133,12 @@ def create_app(
             parent_voice=settings.parent_voice,
             parent_voice_male=settings.parent_voice_male,
             coach_voice=settings.coach_voice,
-            model_tag=settings.gemini_live_model,
+            model_tag=f"{settings.sarvam_tts_model}|pace={settings.voice_pace}",
+            new_chars_per_day=settings.voice_new_chars_per_day,
         ),
-        story_coach=(
-            RuleBasedStoryCoach()
-            if settings.evaluator == "rules"
-            else GeminiStoryCoach(pool, settings.gemini_eval_model)
-        ),
+        story_coach=story_coach or build_story_coach(settings, pool),
         listener=listener,
+        transcriber=transcriber if transcriber is not None else build_transcriber(settings),
         limits={
             "entry": RateLimiter(settings.in_per_minute_ip),
             "replies": RateLimiter(settings.reply_rate_per_minute),
@@ -132,7 +154,7 @@ def create_app(
         if settings.sqlite_fallback and not settings.allow_sqlite_in_production:
             log.warning(
                 "database_fallback_sqlite",
-                hint="No PostgreSQL configured (DATABASE_URL is empty), so ELSA is using SQLite inside the "
+                hint="No PostgreSQL configured (DATABASE_URL is empty), so VANI is using SQLite inside the "
                 "container. Practice data is lost on redeploy unless /app/backend/data is on a volume. "
                 "Add PostgreSQL and set DATABASE_URL (docs/DEPLOY.md).",
             )
@@ -163,6 +185,7 @@ def create_app(
             evaluator=app_state.evaluator.name,
             voice=app_state.voice.synth.name if app_state.voice.synth else "browser",
             live_listen=app_state.listener is not None,
+            transcriber=app_state.transcriber.name if app_state.transcriber else None,
             seeded_moments=seeded,
             upgraded_moments=upgraded,
             database=db.engine.dialect.name,

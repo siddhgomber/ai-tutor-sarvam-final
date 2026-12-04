@@ -1,6 +1,7 @@
 import type {
   Certificate,
   GroupStatus,
+  HintResult,
   Home,
   Moment,
   MomentId,
@@ -22,10 +23,12 @@ export interface StoryInput {
 
 export interface SubmitReplyInput {
   turnId: string;
-  /** Recorded audio. The real backend transcribes and evaluates it. */
+  /** Recorded audio. The real backend transcribes it (Sarvam Saaras) and checks it (GPT-6 Luna). */
   audio: Blob | null;
-  /** Browser-side transcript when available (Web Speech API). */
+  /** Browser-side transcript (Web Speech API): used only by the offline demo, never by the real backend. */
   transcript: string | null;
+  /** One id per recording, so a resend after a dropped connection is never checked or counted twice. */
+  replyId?: string;
 }
 
 /**
@@ -46,9 +49,10 @@ export interface TutorApi {
   getRun(momentId: MomentId): Promise<Run | null>;
   /** Resume the unfinished run, or start a new one (`restart` always starts fresh; `quick` = Rehearse now). */
   startRun(momentId: MomentId, options?: { restart?: boolean; quick?: boolean }): Promise<Run>;
+  /** Check a reply. A correct one (or a third try) moves the run on by itself: `reply.run` is the run after it. */
   submitReply(momentId: MomentId, input: SubmitReplyInput): Promise<Reply>;
-  /** Accept the current reply and move to the next line; completes the run after the last one. */
-  advance(momentId: MomentId): Promise<Run>;
+  /** Reveal hint `number` (1-4) after a reply with a slip; asking again for a shown hint is free. */
+  revealHint(momentId: MomentId, turnId: string, number: number): Promise<HintResult>;
   /** Summary of the latest completed run. */
   getSummary(momentId: MomentId): Promise<Summary>;
   getStories(): Promise<Story[]>;

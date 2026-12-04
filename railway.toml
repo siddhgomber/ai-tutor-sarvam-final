@@ -1,10 +1,10 @@
 # Railway: builds the Dockerfile and checks /api/ready before switching traffic.
-# Variables to set on the ELSA service (see docs/DEPLOY.md):
+# Variables to set on the VANI service (see docs/DEPLOY.md):
 #   DATABASE_URL=${{Postgres.DATABASE_URL}}   (add a PostgreSQL database to the project first;
-#     without it ELSA still starts, on SQLite, which Railway wipes on each deploy unless you add a
+#     without it VANI still starts, on SQLite, which Railway wipes on each deploy unless you add a
 #     volume at /app/backend/data)
-#   GEMINI_API_KEYS, HOST_API_KEY, and ADMIN_BOOTSTRAP_* for the first start
-#   ENTRY_LINK_SECRET is optional: ELSA makes and keeps its own key (admin console → Settings)
+#   OPENAI_API_KEYS and SARVAM_API_KEY (as secret variables), HOST_API_KEY, and ADMIN_BOOTSTRAP_* for the first start
+#   ENTRY_LINK_SECRET is optional: VANI makes and keeps its own key (admin console → Settings)
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"

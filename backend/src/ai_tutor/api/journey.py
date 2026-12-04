@@ -15,6 +15,8 @@ from ..schemas import (
     GroupCreateIn,
     GroupJoinIn,
     GroupStatusOut,
+    HintIn,
+    HintOut,
     HomeOut,
     MomentOut,
     OnboardingIn,
@@ -32,6 +34,7 @@ from ..services import learner as svc
 from ..services.content import to_public
 from ..services.evaluator import EvaluationUnavailable
 from ..services.journey import Journey
+from ..services.listen import SpeechUnavailable
 from ..services.voice import VoiceUnavailable
 
 router = APIRouter(prefix="/api/tutor", tags=["practice"])
@@ -41,7 +44,25 @@ AUDIO_RESPONSES: dict[int | str, dict[str, Any]] = {200: {"content": {"audio/wav
 
 
 def journey(request: Request, db: DB, learner: Learner) -> Journey:
-    return Journey(db, learner, tz=state(request).settings.school_timezone)
+    st = state(request)
+    return Journey(db, learner, tz=st.settings.school_timezone, ref_salt=st.link_secret)
+
+
+REPLY_ID = r"^[A-Za-z0-9-]{8,64}$"  # the app's UUID for one recorded reply (resend-safe)
+
+
+async def _transcript(request: Request, data: bytes | None, mime: str | None, typed: str | None) -> str:
+    """Her words: Saaras' transcript of the recording. Only the offline demo (the rules checker, no Saaras)
+    uses the browser's own transcript, so the real checker can never be fed typed text."""
+    st = state(request)
+    if st.transcriber is None:
+        return (typed or "").strip() if st.evaluator.name == "rules" else ""
+    if data is None:
+        return ""
+    try:
+        return await st.transcriber.transcribe(data, mime or "audio/webm")
+    except SpeechUnavailable:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t hear that just now. Please try again.") from None
 
 
 # ---- home, onboarding, preferences --------------------------------------------------------------
@@ -124,24 +145,34 @@ async def submit_reply(
     learner: CurrentLearner,
     turn_id: Annotated[str, Form(max_length=64)],
     transcript: Annotated[str | None, Form(max_length=2000)] = None,
+    reply_id: Annotated[str | None, Form(pattern=REPLY_ID)] = None,
     audio: Annotated[UploadFile | None, File()] = None,
 ) -> ReplyOut:
-    """Upload path (spoken replies only). The realtime path is /ws/practice/{id}."""
+    """Upload path (spoken replies only). The realtime path is /ws/practice/{id}.
+
+    ``reply_id`` (a UUID the app makes per recording) makes a resend safe: a reply already received returns
+    its saved result and is never checked or counted twice."""
     limit(request, "replies", f"learner:{learner.id}")
     data, mime = await _read_audio(request, audio)
+
+    async def hear() -> str:  # only once consent, the line and the reply id have been checked
+        return await _transcript(request, data, mime, transcript)
+
     return await journey(request, db, learner).reply(
         moment_id,
         state(request).evaluator,
         turn_id=turn_id,
-        audio=data or None,
-        mime=mime,
-        transcript=transcript,
+        hear=hear,
+        audio=data is not None,
+        reply_id=reply_id,
     )
 
 
-@router.post("/moments/{moment_id}/advance", response_model=RunOut)
-async def advance(moment_id: str, request: Request, db: DB, learner: CurrentLearner) -> RunOut:
-    return await journey(request, db, learner).advance(moment_id)
+@router.post("/moments/{moment_id}/hints", response_model=HintOut)
+async def reveal_hint(moment_id: str, body: HintIn, request: Request, db: DB, learner: CurrentLearner) -> HintOut:
+    """She tapped "Hint" after a reply with a slip: the next hint (text only, never spoken)."""
+    limit(request, "replies", f"learner:{learner.id}")
+    return await journey(request, db, learner).hint(moment_id, body.turn_id, body.number)
 
 
 @router.get("/moments/{moment_id}/summary", response_model=SummaryOut)
@@ -176,7 +207,8 @@ async def _voice(request: Request, db: DB, learner: Learner, text: str) -> Respo
     responses={**AUDIO_RESPONSES, 204: {"description": "Voice is switched off on this server"}},
 )
 async def voice(body: VoiceIn, request: Request, db: DB, learner: CurrentLearner) -> Response:
-    """A line the app shows (parent line, model reply, lesson phrase, her fixes) in Gemini's voice.
+    """A line the app shows (parent line, model reply, lesson phrase, her fixes, the coach's praise and the
+    parent's adaptive reply) in Sarvam Bulbul's voice, English only. Anything else is refused.
 
     204 = voice is switched off on this server (offline mode): the browser uses its own voice.
     """
@@ -201,14 +233,16 @@ async def tell_story(
 ) -> StoryOut:
     """Spoken story, recorded and uploaded (when the realtime socket /ws/story is unavailable)."""
     if learner.consented_at is None:
-        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how ELSA works first")
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how VANI works first")
     limit(request, "replies", f"learner:{learner.id}")
     data, mime = await _read_audio(request, audio)
     if data is None and not (transcript or "").strip():
         raise HTTPException(422, "We didn’t catch anything. Please try again.")
     st = state(request)
+    words = await _transcript(request, data, mime, transcript)
     try:
-        result = await st.story_coach.coach(audio=data, mime_type=mime, transcript_hint=transcript)
+        ref = journey(request, db, learner).teacher_ref()
+        result = await st.story_coach.coach(words, audio=data is not None, teacher_ref=ref)
     except EvaluationUnavailable:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t read that just now. Please try again.") from None
     return await svc.save_story(

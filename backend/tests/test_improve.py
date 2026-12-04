@@ -43,24 +43,21 @@ def _reply(c: TestClient, turn: str, text: str) -> dict:  # type: ignore[type-ar
 
 def _finish(c: TestClient, run: dict) -> None:  # type: ignore[type-arg]
     while not run["completed"]:
-        if not any(r["turnId"] == run["turnIds"][run["turnIndex"]] for r in run["replies"]):
-            _reply(c, run["turnIds"][run["turnIndex"]], "Thank you ma'am, I will check today itself.")
-        run = c.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
+        run = _reply(c, run["turnIds"][run["turnIndex"]], "Thank you ma'am, I will check today itself.")["run"]
 
 
 def test_say_it_again_highlights_the_fix_and_the_summary_lists_it(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     first_turn = run["turnIds"][0]
     first = _reply(learner, first_turn, "Don't worry, she settle quickly.")
-    assert first["improved"] == [] and first["feedback"]["fix"]
+    assert first["improved"] == [] and first["outcome"] == "retry"
     again = _reply(learner, first_turn, "Don't worry, she will settle in quickly.")
     assert again["attempt"] == 2 and again["improved"] == ["will"] and again["feedback"]["fix"] is None
     # The run keeps it (e.g. after a reload).
     run = learner.get("/api/tutor/moments/morning-greeting/run").json()
     assert run["replies"][0]["improved"] == ["will"]
 
-    run = learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
-    _finish(learner, run)
+    _finish(learner, again["run"])
     improved = learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"]
     assert improved == [
         {
@@ -77,14 +74,13 @@ def test_say_it_again_highlights_the_fix_and_the_summary_lists_it(learner: TestC
 def test_summary_shows_lines_better_than_last_time(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     first_turn = run["turnIds"][0]
-    _reply(learner, first_turn, "Don't worry, she settle quickly.")
-    run = learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
+    for _ in range(3):  # three tries with the slip: the conversation moves on
+        run = _reply(learner, first_turn, "Don't worry, she settle quickly.")["run"]
     _finish(learner, run)
     assert learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"] == []
 
-    run = learner.post("/api/tutor/moments/morning-greeting/run", json={"restart": True}, headers=CSRF).json()
-    _reply(learner, first_turn, "Don't worry, she will settle in quickly.")
-    run = learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
+    learner.post("/api/tutor/moments/morning-greeting/run", json={"restart": True}, headers=CSRF)
+    run = _reply(learner, first_turn, "Don't worry, she will settle in quickly.")["run"]
     _finish(learner, run)
     improved = learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"]
     assert [(i["when"], i["words"], i["beforeWrongs"]) for i in improved] == [("last_time", ["will"], ["settle"])]

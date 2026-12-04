@@ -21,7 +21,7 @@ from .models import AdminSession, AdminUser, Learner, LearnerSession
 from .security.ratelimit import RateLimiter
 from .security.tokens import hash_token
 from .services.evaluator import Evaluator
-from .services.listen import Listener
+from .services.listen import Listener, Transcriber
 from .services.story import StoryCoach
 from .services.voice import VoiceService
 
@@ -59,7 +59,8 @@ class AppState:
     evaluator: Evaluator
     voice: VoiceService
     story_coach: StoryCoach
-    listener: Listener | None = None
+    listener: Listener | None = None  # Saaras streaming (live captions)
+    transcriber: Transcriber | None = None  # Saaras REST (uploads, and when the stream gave nothing)
     limits: dict[str, RateLimiter] = field(default_factory=dict)
     # Signs /in links: ENTRY_LINK_SECRET, or the key this deployment generated (set at startup).
     entry_events: EntryEvents = field(default_factory=lambda: EntryEvents())
@@ -98,7 +99,7 @@ def cookie_secure(request: Request, settings: Settings) -> bool:
         _warned_plain_http = True
         log.warning(
             "cookie_plain_http",
-            hint="ELSA is served over plain http on a non-localhost address, so its cookies can't be Secure. "
+            hint="VANI is served over plain http on a non-localhost address, so its cookies can't be Secure. "
             "Use HTTPS (a reverse proxy) for real use.",
         )
     return False

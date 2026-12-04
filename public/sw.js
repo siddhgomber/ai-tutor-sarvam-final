@@ -1,6 +1,6 @@
 /*
- * ELSA no longer uses a service worker (it kept the old offline phrasebook). This one only cleans up
- * after the old one on phones that still have it: it deletes ELSA's caches and unregisters itself.
+ * VANI no longer uses a service worker (it kept the old offline phrasebook). This one only cleans up
+ * after the old one on phones that still have it: it deletes VANI's caches and unregisters itself.
  */
 self.addEventListener('install', () => self.skipWaiting());
 

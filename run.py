@@ -5,7 +5,7 @@
   python run.py                 dev: backend (auto-reload) + Vite dev server on :5173, opens the app
   python run.py --prod          build the React app once and serve everything from :8000
   python run.py --create-admin  add a database-console admin (asks for username + password)
-  python run.py --setup-env     (re)write backend/.env (Gemini key(s) or the offline evaluator)
+  python run.py --setup-env     (re)write backend/.env (OpenAI + Sarvam keys, or the offline checker)
   python run.py --no-browser    don't open a browser tab
   python run.py --host 0.0.0.0  reach it from other devices on your network
 
@@ -61,28 +61,36 @@ def py_env() -> dict[str, str]:
 def setup_env(force: bool = False) -> None:
     if ENV.exists() and not force:
         return
-    say("run", "Let's create backend/.env (stays on this computer, git-ignored).")
+    say("run", "Let's create backend/.env (stays on this computer, git-ignored). Keys are typed hidden.")
     keys: list[str] = []
     while True:
         k = getpass.getpass(
-            f"Paste Gemini key #{len(keys) + 1} (hidden; Enter to finish, or Enter now to use the offline checker): "
+            f"Paste OpenAI key #{len(keys) + 1} for GPT-6 Luna (hidden; Enter to finish, "
+            "or Enter now to use the offline checker): "
         ).strip()
         if not k:
             break
         keys.append(k)
+    sarvam = ""
+    if keys:
+        sarvam = getpass.getpass("Paste your Sarvam key for Saaras + Bulbul (hidden): ").strip()
+    live = bool(keys and sarvam)
     lines = []
     for line in (BACKEND / ".env.example").read_text(encoding="utf-8").splitlines():
-        if line.startswith("GEMINI_API_KEYS="):
-            line = "GEMINI_API_KEYS=" + ",".join(keys)
+        if line.startswith("OPENAI_API_KEYS="):
+            line = "OPENAI_API_KEYS=" + ",".join(keys)
+        elif line.startswith("SARVAM_API_KEY="):
+            line = "SARVAM_API_KEY=" + sarvam
         elif line.startswith("EVALUATOR="):
-            line = "EVALUATOR=" + ("gemini" if keys else "rules")
+            line = "EVALUATOR=" + ("luna" if live else "rules")
         lines.append(line)
     ENV.write_text("\n".join(lines) + "\n", encoding="utf-8")
     with contextlib.suppress(OSError):
         os.chmod(ENV, 0o600)
     say(
         "run",
-        f"Wrote backend/.env ({len(keys)} key(s); evaluator={'gemini' if keys else 'rules (offline)'}).",
+        f"Wrote backend/.env ({len(keys)} OpenAI key(s), Sarvam key {'set' if sarvam else 'not set'}; "
+        f"checker={'GPT-6 Luna' if live else 'rules (offline): both keys are needed for the real stack'}).",
     )
 
 
@@ -103,7 +111,7 @@ def _has_module(name: str) -> bool:
     except (
         ImportError,
         ValueError,
-    ):  # parent package missing, e.g. "google" for "google.genai"
+    ):  # parent package missing
         return False
 
 
@@ -114,7 +122,9 @@ def ensure_python_deps() -> None:
         "asyncpg",
         "dotenv",
         "fastapi",
-        "google.genai",
+        "openai",
+        "sarvamai",
+        "websockets",
         "multipart",
         "pydantic_settings",
         "sqlalchemy",

@@ -103,18 +103,47 @@ export const FeedbackSchema = z.object({
 });
 export type Feedback = z.infer<typeof FeedbackSchema>;
 
-export const ReplySchema = z.object({
-  /** Null when nothing was stored (not heard). */
+/**
+ * What a reply led to:
+ * - `not_heard` nothing usable was said (nothing stored)
+ * - `redirect`  not a reply to the parent: a text asks her to reply to the parent again
+ * - `retry`     a grammar slip: she tries the same line again (text reprompt + hints; nothing spoken)
+ * - `next`      no slip: the coach praises her aloud and the parent says the next line
+ * - `moved_on`  the third try still had a slip: the answer is shown and the conversation moves on
+ */
+export const ReplyOutcomeSchema = z.enum(['not_heard', 'redirect', 'retry', 'next', 'moved_on']);
+export type ReplyOutcome = z.infer<typeof ReplyOutcomeSchema>;
+
+const replyShape = {
+  /** Null when nothing was stored (not heard, or not a reply to the parent). */
   id: z.optional(z.nullable(z.int())),
   turnId: z.string(),
   transcript: z.string(),
+  /** On a retry the slips are not sent: the hints lead her to them. */
   feedback: FeedbackSchema,
   attempt: z.int().check(z.minimum(1)),
   typed: z.optional(z.boolean()),
-  /** After "Say it again": the words she now says right that she slipped on before. */
+  /** After another try: the words she now says right that she slipped on before. */
   improved: z.optional(z.array(z.string())),
-});
-export type Reply = z.infer<typeof ReplySchema>;
+  outcome: z.optional(ReplyOutcomeSchema),
+  /** Text only, never spoken ("Almost! Have another go…"). */
+  reprompt: z.optional(z.nullable(z.string())),
+  mistakesCount: z.optional(z.int()),
+  triesLeft: z.optional(z.int()),
+  /** Hints on this line (retry only): how many she may reveal, how many she has, and their texts. */
+  hintsAvailable: z.optional(z.int()),
+  hintsUsed: z.optional(z.int()),
+  hints: z.optional(z.array(z.string())),
+  /** moved_on: her reply with every slip fixed. */
+  answer: z.optional(z.nullable(z.string())),
+  /** The coach's praise, said aloud (next only). */
+  spoken: z.optional(z.nullable(z.string())),
+  /** The parent's next line, said aloud (next and moved_on). */
+  followUp: z.optional(z.nullable(z.string())),
+};
+
+/** A reply as stored in a run. */
+export const RunReplySchema = z.object(replyShape);
 
 export const RunSchema = z.object({
   momentId: MomentIdSchema,
@@ -124,10 +153,24 @@ export const RunSchema = z.object({
   turnIds: z.array(z.string()).check(z.minLength(1)),
   kind: z.enum(['full', 'quick']),
   /** Latest reply per turn, in turn order. */
-  replies: z.array(ReplySchema),
+  replies: z.array(RunReplySchema),
   completed: z.boolean(),
 });
 export type Run = z.infer<typeof RunSchema>;
+
+/** A checked reply, with the run as it is afterwards (shown once she taps Continue). */
+export const ReplySchema = z.object({ ...replyShape, run: z.optional(z.nullable(RunSchema)) });
+export type Reply = z.infer<typeof ReplySchema>;
+
+export const HintResultSchema = z.object({
+  number: z.int().check(z.minimum(1)).check(z.maximum(4)),
+  text: z.string(),
+  /** Hint 4: her reply, corrected. */
+  isAnswer: z.boolean(),
+  hintsUsed: z.int(),
+  hintsAvailable: z.int(),
+});
+export type HintResult = z.infer<typeof HintResultSchema>;
 
 export const MomentStatusSchema = z.enum(['locked', 'available', 'in_progress', 'done']);
 export type MomentStatus = z.infer<typeof MomentStatusSchema>;

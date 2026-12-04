@@ -4,7 +4,7 @@ ai-tutor create-admin <username>        (prompts for the password)
 ai-tutor reset-admin-password <username>
 ai-tutor seed-content [--file PATH]     (loads moments.json if the moments table is empty)
 ai-tutor serve [--host H] [--port P]
-ai-tutor audio-check [--save FILE.wav]  (realtime voice + listening against real Gemini Live)
+ai-tutor audio-check [--save FILE.wav]  (voice, listening and checking against the real Sarvam + GPT-6 Luna)
 ai-tutor make-link <uid> <name> [--centre C] [--base URL]   (a signed /in link, for testing)
 ai-tutor link-secret                    (prints the key Buddy's World signs links with)
 ai-tutor check-link "<link>"            (says whether a /in link is good, and if not, why)
@@ -103,7 +103,7 @@ _EXPLAIN = {
     "bad_signature": "The signature doesn't match. Either Buddy's World signs with a different key than this "
     "deployment (compare with `link-secret`), or it signs different text: sign the raw values "
     "uid\\nname\\ncentre\\nts (before URL-encoding, centre empty when absent).",
-    "expired": "The signature is right, but the link is older than allowed. Make links when she taps ELSA, "
+    "expired": "The signature is right, but the link is older than allowed. Make links when she taps VANI, "
     "not in advance; or a clock is behind.",
     "from_future": "The signature is right, but ts is ahead of this server's clock. One of the clocks is wrong "
     "(Docker Desktop's clock drifts after a laptop sleeps: restart Docker).",
@@ -137,7 +137,7 @@ def _check_link(link: str) -> int:
         unit = " (ts in milliseconds)" if check.milliseconds else ""
         print(f"link age: {check.age_seconds} s{unit}; allowed: up to {settings.entry_link_max_age_seconds} s")
     if check.ok:
-        print("OK: this link opens ELSA.")
+        print("OK: this link opens VANI.")
         return 0
     print(f"REFUSED ({check.problem}): {_EXPLAIN.get(check.problem or '', '')}")
     return 1

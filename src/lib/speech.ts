@@ -1,10 +1,10 @@
 import { create } from 'zustand';
-import { geminiVoiceAvailable, loadVoice, loadVoiceBytes, playBuffer } from './audio/voice';
+import { serverVoiceAvailable, loadVoice, loadVoiceBytes, playBuffer } from './audio/voice';
 
 /**
- * "Hear Again", the automatic parent line and the speaker buttons. Lines are spoken in Gemini's
+ * "Hear Again", the automatic parent line and the speaker buttons. Lines are spoken in Sarvam Bulbul's
  * native voice (the same voices as the Live tutor, synthesised and cached by the backend); the
- * browser's own speech synthesis is the fallback (demo build, no keys, Gemini unavailable).
+ * browser's own speech synthesis is the fallback (demo build, no keys, Bulbul unavailable).
  * One line plays at a time across the app; `speakingId` tells each button whether it is playing.
  * While a talking 3D avatar is on screen, the parent's lines (`parent:` ids) play through it, so
  * its mouth moves with the words.
@@ -60,7 +60,7 @@ interface SpeechState {
 }
 
 const browserSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
-export const speechSupported = browserSpeech || geminiVoiceAvailable();
+export const speechSupported = browserSpeech || serverVoiceAvailable();
 
 function pickVoice(): SpeechSynthesisVoice | undefined {
   const voices = window.speechSynthesis.getVoices();
@@ -99,7 +99,7 @@ export const useSpeech = create<SpeechState>((set, get) => {
       get().stop();
       const token = ++playing;
       set({ speakingId: id });
-      if (!geminiVoiceAvailable() && !url) return speakWithBrowser(text, token);
+      if (!serverVoiceAvailable() && !url) return speakWithBrowser(text, token);
       const playHere = () =>
         loadVoice(text, url)
           .then((buffer) => {

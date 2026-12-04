@@ -1,6 +1,6 @@
 """Signed entry links from the host app (Buddy's World).
 
-The host signs what it sends with a shared secret, so nobody can open ELSA as another teacher by
+The host signs what it sends with a shared secret, so nobody can open VANI as another teacher by
 editing the URL:
 
     message = f"{uid}\\n{name}\\n{centre or ''}\\n{ts}"        (UTF-8; ts = Unix time in seconds)

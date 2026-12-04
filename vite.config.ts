@@ -90,7 +90,7 @@ export default defineConfig(({ mode, command }) => {
         ? {
             '^/in/?(\\?|$)': { target: backend },
             '^/api/': { target: backend },
-            // Realtime reply capture (Gemini Live relay)
+            // Realtime reply capture (Sarvam Saaras relay)
             '^/ws/': { target: backend.replace(/^http/, 'ws'), ws: true },
           }
         : undefined,
