@@ -1,6 +1,6 @@
-# ELSA 1.0 (MVP) — what's built against the PRD (v1.0)
+# VANI 1.0 (MVP) — what's built against the PRD (v1.0)
 
-ELSA = English Learning Stimulated AI (working name). This maps every requirement in the PRD's
+VANI = English Learning Stimulated AI (working name). This maps every requirement in the PRD's
 checklist (page 15) to the app. **P0** = pilot, **P1** = MVP, **P2** = later.
 
 Decisions taken with the product owner for this stage:
@@ -10,14 +10,14 @@ Decisions taken with the product owner for this stage:
 - **No groups-of-5 totals dashboard** (FR-37). The admin console is the Lighthouse ops tool;
   centre heads have no access at all.
 - **Groups started early (phase 2, 2026-11-24), named, not anonymous.** Up to 5 teachers from one
-  centre see each other's names and **snowflakes** — ELSA's XP, earned per session like Duolingo's,
+  centre see each other's names and **snowflakes** — VANI's XP, earned per session like Duolingo's,
   for effort only (finishing, "Say it again", stories, practising on a school day), never for
   accuracy. Groups share a weekly snowflake goal. Feedback, transcripts and levels stay private
   (FR-28). Anonymous cross-centre games (FR-29) and AI-led group role-plays (FR-27) are not built.
   Note: the member list is ordered by snowflakes this week, which is close to the leaderboard the
   PRD rules out for *levels* (§09); snowflakes measure practice, not ability.
 - **Several slips at once (2026-11-24, product owner).** Instead of the PRD's one fix per turn
-  (FR-11), ELSA names every slip in a reply — up to 4, most important first. Each has its own
+  (FR-11), VANI names every slip in a reply — up to 4, most important first. Each has its own
   category and a correction that changes only that slip, so the card shows one change at a time,
   grouped by kind (Tense, A / an / the, …), with "All together" (the whole reply corrected) at the
   end. Still no marks or scores. Progress still counts a reply as right only when it had no slip.
@@ -30,7 +30,7 @@ Decisions taken with the product owner for this stage:
 | 1 | Opens in Buddy's World with existing sign-in | P0 | ✅ | Host app opens a signed `/in?uid=&name=[&centre=]&ts=&sig=` (HMAC, 5 min) → HttpOnly cookie; spec in `docs/HOST-INTEGRATION.md` |
 | 2 | Plain consent; keeping recordings optional | P0 | ✅ | `/welcome` step 1. Stricter than the PRD: audio is never recorded — it goes live to Sarvam Saaras and only the transcript is kept |
 | 3 | Pick support language; English interface | P0 | ⏸ English only (decision) | — |
-| 4 | Friendly baseline chat, never shown as a score | P0 | ✅ | "Say Hello to ELSA" (3 lines, no feedback shown) → hidden profile |
+| 4 | Friendly baseline chat, never shown as a score | P0 | ✅ | "Say Hello to VANI" (3 lines, no feedback shown) → hidden profile |
 | 5 | Her hardest moment shown first | P1 | ✅ | `/welcome` step 2; recommended first, unlocked even if a later week |
 | 6 | Scenario-first home | P0 | ✅ | Home: today's moment, 3-week map, Rehearse Anytime |
 | 7 | Voice role-play with an AI parent | P0 | ✅ | Bulbul v4 Flash voices (English only); the parent reacts to what she said, then carries on with the script |
@@ -126,6 +126,6 @@ characters.
 
 ## Open questions carried over from the PRD
 
-Product name (ELSA vs ELSA Speak), whether centre heads may see participation, the academic
+Product name (VANI vs VANI Speak), whether centre heads may see participation, the academic
 rubric and thresholds, approved medicine/allergy/incident scripts, nudge timing, and whether the
 certificate counts for appraisal.

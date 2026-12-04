@@ -1,8 +1,7 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '@/i18n';
-import { cn } from '@/lib/cn';
 import type { Reply } from '@/types/tutor';
-import { BulbIcon, CheckIcon } from '@/components/ui/Icons';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from '@/components/ui/Icons';
 
 const MAX_HINTS = 4;
 
@@ -38,9 +37,13 @@ export const RetryCard = memo(function RetryCard({
   useEffect(() => {
     if (!card.current?.contains(document.activeElement)) card.current?.focus({ preventScroll: true });
   }, []);
+  const [open, setOpen] = useState(true);
   const latest = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (used > 0) latest.current?.focus({ preventScroll: false });
+    if (used > 0) {
+      setOpen(true);
+      latest.current?.focus({ preventScroll: false });
+    }
   }, [used]);
 
   return (
@@ -65,48 +68,56 @@ export const RetryCard = memo(function RetryCard({
         </ul>
       )}
 
-      {used > 0 && (
-        <ol aria-label={t.conversation.hintsLabel} className="mt-[10px] flex flex-col gap-[8px]">
-          {hints.map((hint, i) => {
-            const answer = i + 1 === MAX_HINTS;
-            return (
-              <li
-                key={i}
-                ref={i === used - 1 ? latest : undefined}
-                tabIndex={-1}
-                className="animate-rise rounded-[14px] bg-aqua px-[13.7px] pt-[8.4px] pb-[9.5px]"
-              >
-                <p className="text-[12.3px] leading-4 font-semibold tracking-[0.03em] text-ink-2 uppercase">
-                  {answer ? t.conversation.answerHint : t.conversation.hintN(i + 1)}
-                </p>
-                <p className={cn('mt-[2px] text-ink', answer ? 'text-[16.4px] leading-[23.1px] font-bold' : 'text-[15.5px] leading-[22px]')}>
-                  {answer ? `“${hint}”` : hint}
-                </p>
-              </li>
-            );
-          })}
-        </ol>
+      {(used > 0 || left > 0) && (
+        <div className="mt-[12px] flex flex-col gap-[6px] rounded-[16px] bg-aqua px-[14px] py-[12px]">
+          {used === 0 ? (
+            <HintLink onClick={onHint} busy={busy} down>
+              {t.conversation.openHint}
+            </HintLink>
+          ) : (
+            <HintLink onClick={() => setOpen((v) => !v)} expanded={open} down={!open}>
+              {open ? t.conversation.hideHint : t.conversation.openHint}
+            </HintLink>
+          )}
+          {used > 0 && open && (
+            <ol aria-label={t.conversation.hintsLabel} className="flex list-none flex-col pl-[12px] text-[14px] leading-[20px] font-semibold text-ink">
+              {hints.map((hint, i) => {
+                const answer = i + 1 === MAX_HINTS;
+                return (
+                  <li key={i} ref={i === used - 1 ? latest : undefined} tabIndex={-1} className="flex animate-rise gap-[8px] rounded-[4px]">
+                    <span aria-hidden="true">•</span>
+                    <span>
+                      {answer ? (
+                        <b className="font-extrabold">
+                          {t.conversation.answerHint}: “{hint}”
+                        </b>
+                      ) : (
+                        <>
+                          <span className="sr-only">{t.conversation.hintN(i + 1)}: </span>
+                          {hint}
+                        </>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {used > 0 && open && (
+            left > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-[10px]">
+                <HintLink onClick={onHint} busy={busy} down>
+                  {t.conversation.showHint(used + 1)}
+                </HintLink>
+                <span className="text-[14px] leading-5 text-ink-2">{t.conversation.hintsLeft(left)}</span>
+              </div>
+            ) : (
+              <p className="text-[14px] leading-5 text-ink-2">{t.conversation.noMoreHints}</p>
+            )
+          )}
+          {used === 0 && <p className="text-[14px] leading-5 text-ink-2">{t.conversation.hintsLeft(left)}</p>}
+        </div>
       )}
-
-      <div className="mt-[12px] flex flex-wrap items-center gap-x-[12px] gap-y-[6px]">
-        {left > 0 ? (
-          <>
-            <button
-              type="button"
-              onClick={onHint}
-              disabled={busy}
-              aria-busy={busy}
-              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border-2 border-action bg-surface px-4 text-[16px] font-bold text-action hover:bg-sky/50 disabled:opacity-60"
-            >
-              <BulbIcon size={18} />
-              {t.conversation.showHint(used + 1)}
-            </button>
-            <span className="text-[14px] leading-5 text-ink-2">{t.conversation.hintsLeft(left)}</span>
-          </>
-        ) : (
-          used > 0 && <p className="text-[14px] leading-5 text-ink-2">{t.conversation.noMoreHints}</p>
-        )}
-      </div>
       {error && (
         <p role="alert" className="mt-1 text-[13.5px] font-semibold text-stop">
           {error}
@@ -115,3 +126,20 @@ export const RetryCard = memo(function RetryCard({
     </section>
   );
 });
+
+/** A link-style button in the hint panel (Figma "open the hint ▾"), with a 44px touch target. */
+function HintLink({ onClick, busy = false, down, expanded, children }: { onClick: () => void; busy?: boolean; down: boolean; expanded?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-busy={busy || undefined}
+      aria-expanded={expanded}
+      className="-my-[12px] -ml-[4px] inline-flex min-h-[44px] items-center gap-[6px] self-start rounded-full pr-[8px] pl-[4px] text-left text-[15px] leading-[20px] font-bold text-action hover:underline disabled:opacity-60"
+    >
+      {children}
+      {down ? <ChevronDownIcon size={16} strokeWidth={2.6} /> : <ChevronUpIcon size={16} strokeWidth={2.6} />}
+    </button>
+  );
+}

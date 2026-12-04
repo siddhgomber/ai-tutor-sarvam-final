@@ -165,7 +165,7 @@ class VoiceService:
         return self.synth is not None
 
     def parent(self, m: Moment) -> VoiceProfile:
-        if m.kind == "baseline":  # the first chat is ELSA herself
+        if m.kind == "baseline":  # the first chat is VANI herself
             return self.coach()
         male = is_male_character(m.character_name, m.character_role or "")
         return VoiceProfile(self.parent_voice_male if male else self.parent_voice)

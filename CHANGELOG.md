@@ -24,6 +24,23 @@ to what she said before the next line.
 **Nothing lost.** Every reply and hint is saved with the run (migration 0010), so a reload, a lost
 connection or a restart picks up mid-line; replies carry an id so a resend is never counted twice.
 
+**VANI — Voice Assistant for Natural Interactions.** The app is renamed (ELSA → VANI) and follows the
+final VANI design:
+- Meet VANI: the blue mark, "Voice Assistant for Natural Interactions", how a practice goes in three
+  numbered steps, and the privacy card.
+- Home: the hero sits on an orange "Only you see your practice" band with a teal edge; "See progress"
+  is there from day 0; the "How VANI works" carousel is gone; "Where you left off" shows the moment's
+  icon.
+- The hint is folded by default ("open the hint" / "Hide the hint", bulleted starters); the retry
+  hints use the same panel.
+- "Well said!" comes up as a bottom sheet with Continue.
+- New wording: "Speak here openly, we never judge.", "Your work is saved", "Please allow VANI to use
+  your mic for replies", and the offline note.
+- Progress before the first finished moment lists the moments with "Start this moment".
+- Tablet and web: a grey scene sidebar with the landscape scene.
+- Two orange colours are darkened so text stays readable (WCAG AA): the welcome subtitle, and the text
+  on the orange band (dark instead of white).
+
 ## 1.1.0 — December 2026
 
 **New design.** Back to five *moments* (the admission tour is now the last one), with the new

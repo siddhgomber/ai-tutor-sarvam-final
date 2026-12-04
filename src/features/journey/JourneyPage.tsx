@@ -10,13 +10,11 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
 import { ChevronRightIcon, LockIcon } from '@/components/ui/Icons';
 import { SegmentedProgress, type SegmentState } from '@/components/ui/Progress';
-import { MomentGlyph } from './MomentGlyph';
+import { MomentIcon } from './MomentIcon';
 import { MomentList } from './MomentList';
 import { buildMomentRows, leftOff, programmeMoments, resumeLabel } from './path';
-import { HowItWorks } from './HowItWorks';
-import { Face } from '@/features/conversation/Portrait';
 
-/** Home: her moments so far, where she left off (or how ELSA works on day 0), and the moments list. */
+/** Home: her moments so far, where she left off, and the moments list. */
 export default function JourneyPage() {
   const home = useHome();
   const progress = useProgress();
@@ -47,40 +45,35 @@ function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] 
   const countLabel = t.moments.doneCount(done, list.length);
   const resume = leftOff(moments);
   const segments: SegmentState[] = rows.map((r) => (r.state === 'done' ? 'done' : 'idle'));
-  // Day 0 (nothing done, nothing started): show how a practice works instead of a resume card.
+  // Day 0 (nothing done, nothing started): the moments list starts straight after the hero (S02).
   const firstDay = done === 0 && !resume;
-
-  // v5 draws the hero a little differently once she has progress (See progress link, lighter type).
   const c = !firstDay;
 
   return (
     <>
-      <section
-        aria-labelledby="home-greeting"
-        className={cn('ml-4 rounded-[20px] bg-aqua px-[18px]', c ? 'mt-4 mr-4 pt-[15.5px] pb-[14.5px]' : 'mt-[17px] mr-[17.7px] pt-[14.8px] pb-[13.5px]')}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <h2 id="home-greeting" className="text-[24px] leading-[30px] font-extrabold">
-            {t.journey.greeting(home.learner.firstName)}
-          </h2>
-          {done > 0 && (
-            <Link viewTransition to="/progress" className="mt-[3px] mr-[4px] inline-flex shrink-0 items-center gap-[8px] rounded-full text-[14.3px] leading-6 font-bold text-action hover:underline">
+      {/* The hero (S02/S03): greeting and progress on aqua, sitting on an orange privacy band. */}
+      <section aria-labelledby="home-greeting" className="mx-[17px] mt-[8px] rounded-[22px] bg-brand">
+        <div className="rounded-[22px] bg-aqua px-[15px] pt-[26px] pb-[16px] shadow-[inset_0_0_0_3.5px_var(--color-hero-line)]">
+          <div className="flex items-start justify-between gap-3">
+            <h2 id="home-greeting" className="text-[24px] leading-[33px] font-bold text-ink">
+              {t.journey.greeting(home.learner.firstName)}
+            </h2>
+            <Link viewTransition to="/progress" className="mt-[5px] inline-flex shrink-0 items-center gap-[8px] rounded-full text-[14px] leading-[19px] font-bold text-action hover:underline">
               {t.journey.seeProgress}
               <ChevronRightIcon size={15} strokeWidth={2.6} />
             </Link>
-          )}
+          </div>
+          <p className="mt-[3px] -mr-[12px] text-[13.5px] leading-[18px] text-ink-2">{t.journey.intro}</p>
+          <SegmentedProgress className="mt-[6px] gap-[4px] [&>span]:h-[8px]" segments={segments} label={countLabel} />
+          <p className="mt-[8px] text-[15px] leading-[20px] font-bold text-ink">{countLabel}</p>
         </div>
-        <p className={cn('-mr-[34px] leading-5 text-ink-2', c ? 'mt-[4px] text-[13.5px]' : 'mt-[2.5px] text-[14.3px]')}>{t.journey.intro}</p>
-        <SegmentedProgress className={cn(c ? 'mt-[14.4px]' : 'mt-[13.6px]', 'gap-[4px] [&>span]:h-[8.5px]')} segments={segments} label={countLabel} />
-        <p className={cn('mt-[8px] leading-[22px] text-ink', c ? 'text-[14.9px] font-bold' : 'text-[15.4px] font-extrabold')}>{countLabel}</p>
-        <p className={cn('flex items-center gap-[7px] leading-[22px] font-bold text-privacy', c ? 'mt-[4.4px] text-[14px]' : 'mt-[2.9px] text-[14.8px]')}>
-          <LockIcon size={15} strokeWidth={2.2} />
+        <p className="flex h-[28px] items-center gap-[7px] px-[15px] text-[14px] leading-[18px] font-bold text-on-brand">
+          <LockIcon size={13} strokeWidth={2.6} />
           {t.journey.privacy}
         </p>
       </section>
 
       {resume && <LeftOffCard moment={resume} />}
-      {firstDay && <HowItWorks />}
       {home.programme.complete && (
         <section className="mx-4 mt-4 flex items-center gap-3 rounded-[16px] border-[1.5px] border-action bg-surface px-4 py-3.5">
           <p className="min-w-0 flex-1 text-[16px] leading-6 font-extrabold">{t.home.programmeDone}</p>
@@ -98,14 +91,9 @@ function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] 
 
 /** "Where you left off": the run she left part-way, one tap from carrying on. */
 function LeftOffCard({ moment }: { moment: MomentProgress }) {
-  const who = moment.characterName ?? '';
   return (
     <section aria-labelledby="left-off" className="mt-[12.5px] mr-[14.6px] ml-[15.4px] flex items-center gap-[13px] rounded-[16px] border-[1.5px] border-action bg-surface py-[11.5px] pr-[17px] pl-[14px]">
-      {who ? (
-        <Face character={{ name: who, role: 'Parent', initials: who.slice(0, 2).toUpperCase(), posterUrl: null }} className="size-[44px] shrink-0 overflow-hidden rounded-[8px]" />
-      ) : (
-        <MomentGlyph icon={moment.icon} size={44} />
-      )}
+      <MomentIcon icon={moment.icon} state="current" halo={false} size={52} />
       <div className="min-w-0 flex-1">
         <p id="left-off" className="text-[11.9px] leading-4 font-bold text-action uppercase">{t.moments.leftOff}</p>
         <p className="mt-[3px] text-[17px] leading-6 font-bold break-words">{moment.title}</p>

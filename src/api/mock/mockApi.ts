@@ -228,7 +228,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
     return programme.filter((x) => x.order < m.order).every((x) => isDone(view, x.id));
   };
   const requireConsent = (state: MockState) => {
-    if (!state.consented) throw new ApiError('Please read and accept how ELSA works first', 428, 'consent_required');
+    if (!state.consented) throw new ApiError('Please read and accept how VANI works first', 428, 'consent_required');
   };
 
   const toRun = (m: MockMoment, run: StoredRun): Run => {

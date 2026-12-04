@@ -4,7 +4,7 @@ PRD §05: three school weeks, one moment a week (week 1 drop-off and pick-up, we
 week 3 worried or upset parents). A programme day is a day she practised — missed days never delay
 her. Day 5 of each week is a harder role-play plus "Tell me what happened".
 
-PRD §09: ELSA learns her level from normal practice and shows it to no one — not her, not her
+PRD §09: VANI learns her level from normal practice and shows it to no one — not her, not her
 centre head, not the admin console. It only picks the next difficulty.
 """
 

@@ -26,8 +26,12 @@ describe('Conversation', () => {
     expect(screen.getByText('Ria’s mother at the gate, in Ria’s first week of school.', { exact: false })).toBeInTheDocument();
     expect(screen.getByText('Tap and speak your reply')).toBeInTheDocument();
     // A few words to start from — and no full answer to read out: she builds the reply herself.
+    // Folded by default (Figma "open the hint"); opened, it shows the starters.
     const hint = screen.getByRole('region', { name: 'Suggested reply' });
+    expect(within(hint).queryByText('She will…')).not.toBeInTheDocument();
+    await user.click(within(hint).getByRole('button', { name: 'open the hint' }));
     expect(within(hint).getByText('She will…')).toBeInTheDocument();
+    expect(within(hint).getByRole('button', { name: 'Hide the hint' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByRole('button', { name: /full answer/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/We will start with her favourite songs/)).not.toBeInTheDocument();
 
@@ -43,10 +47,11 @@ describe('Conversation', () => {
     expect(retry).not.toHaveTextContent('will settle');
     expect(screen.queryByRole('heading', { name: 'Grammar fix' })).not.toBeInTheDocument();
     expect(within(retry).getByText('3 hints left')).toBeInTheDocument();
-    await user.click(within(retry).getByRole('button', { name: 'Show a hint' }));
-    expect(await within(retry).findByText('Hint 1')).toBeInTheDocument();
-    expect(within(retry).getByText('Think about when this happens.')).toBeInTheDocument();
+    await user.click(within(retry).getByRole('button', { name: 'open the hint' }));
+    const hints = await within(retry).findByRole('list', { name: 'Hints' });
+    expect(hints).toHaveTextContent('Hint 1: Think about when this happens.');
     expect(within(retry).getByText('2 hints left')).toBeInTheDocument();
+    expect(within(retry).getByRole('button', { name: 'Show another hint' })).toBeInTheDocument();
     expect(screen.getByText('Tap the mic and say your reply again')).toBeInTheDocument();
 
     await speak(user, 'Don’t worry, she will settle in quickly.');
@@ -84,14 +89,14 @@ describe('Conversation', () => {
     renderRoute('/moments/morning-greeting', api);
     await speak(user, 'Don’t worry, she settle quickly.');
     const card = await screen.findByRole('region', { name: 'Have another go' });
-    await user.click(within(card).getByRole('button', { name: 'Show a hint' }));
-    await within(card).findByText('Hint 1');
+    await user.click(within(card).getByRole('button', { name: 'open the hint' }));
+    await within(card).findByText('Think about when this happens.');
     const real = api.submitReply.bind(api);
     api.submitReply = () => Promise.reject(new ApiError('Couldn’t check that reply. Please try again.', 502, 'unavailable'));
     await speak(user, 'Don’t worry, she will settle in quickly.');
     expect(await screen.findByText('Couldn’t check that reply. Please try again.')).toBeInTheDocument();
     const still = screen.getByRole('region', { name: 'Have another go' });
-    expect(within(still).getByText('Hint 1')).toBeInTheDocument();
+    expect(within(still).getByText('Think about when this happens.')).toBeInTheDocument();
     api.submitReply = real;
     await speak(user, 'Don’t worry, she will settle in quickly.');
     expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
@@ -112,7 +117,8 @@ describe('Conversation', () => {
     renderRoute('/moments/morning-greeting');
     await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Microphone is off');
-    expect(screen.getByText('Your place is saved')).toBeInTheDocument();
+    expect(screen.getByText('Your work is saved')).toBeInTheDocument();
+    expect(screen.getByText('Please allow VANI to use your mic for replies')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start speaking your reply' })).toBeDisabled();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument(); // no typing fallback
   });
@@ -228,8 +234,8 @@ describe('Conversation', () => {
     await speak(user, 'Don’t worry, she settle quickly.');
     const card = await screen.findByRole('region', { name: 'Have another go' });
     expect(card).toHaveFocus();
-    await user.click(within(card).getByRole('button', { name: 'Show a hint' }));
-    await vi.waitFor(() => expect(within(card).getByText('Hint 1').closest('li')).toHaveFocus());
+    await user.click(within(card).getByRole('button', { name: 'open the hint' }));
+    await vi.waitFor(() => expect(within(card).getByText('Think about when this happens.').closest('li')).toHaveFocus());
   });
 
   it('the first chat never shows marks and returns home at the end', async () => {

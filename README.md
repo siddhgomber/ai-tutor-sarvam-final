@@ -1,4 +1,4 @@
-# ELSA — AI English speaking tutor (MVP)
+# VANI — AI English speaking tutor (MVP)
 
 .[![CI](https://github.com/sobbify/ai-tutor/actions/workflows/ci.yml/badge.svg)](https://github.com/sobbify/ai-tutor/actions/workflows/ci.yml)
 
@@ -15,7 +15,7 @@ answer, nothing stored at OpenAI) → Sarvam **Bulbul v4 Flash** speaks the coac
 parent's line (English only, each sentence recorded once and replayed free).
 A database console at `/admin` manages content and operations.
 
-**What's built against the PRD (FR-1 … FR-40):** see [`docs/ELSA-MVP.md`](docs/ELSA-MVP.md).
+**What's built against the PRD (FR-1 … FR-40):** see [`docs/VANI-MVP.md`](docs/VANI-MVP.md).
 
 Teacher screens: Welcome (consent, hardest moment, first chat) · Home (day N
 of 15, today's moment, streak, 3-week map, Rehearse Anytime) · Learn · Role-play (speak or type) ·
@@ -28,7 +28,7 @@ ai-tutor-app/
 ├── backend/          FastAPI service, PostgreSQL/SQLite, Alembic migrations, Sarvam + GPT-6 Luna
 ├── content/          moments.json: the practice scripts (draft, academic-team review; seeded on first start,
 │                     pushed into existing databases when its "version" goes up)
-├── docs/ELSA-MVP.md  PRD requirement-by-requirement status
+├── docs/VANI-MVP.md  PRD requirement-by-requirement status
 ├── run.py            one-command launcher (dev or production-style)
 ├── purge.py          removes everything run.py installed/generated (keys + database kept unless asked)
 ├── Dockerfile        production image (builds the frontend, runs as non-root)
@@ -82,7 +82,7 @@ link has no centre can't start or join a group.
 The backend checks the signature and both values, creates or updates that learner, and sets an
 HttpOnly session cookie. It then redirects to the bare app URL, so nothing stays in the address
 bar. There is no sign-in screen and no reports API back out. Without a valid cookie, pages show
-"Session not available — open ELSA again from the app". First-time teachers land on the Welcome
+"Session not available — open VANI again from the app". First-time teachers land on the Welcome
 screens.
 
 Reminders are sent by the host app: it polls `GET /api/host/nudges` with `Authorization: Bearer
@@ -144,7 +144,7 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
     and both heads are bundled and served by this app (no CDN).
   - The code (three.js included) loads lazily on the Learn step and role-play only.
   - It needs WebGL 2 and the server's (Bulbul) voice. Otherwise (and while it loads, and if it fails, and for
-    ELSA) the **illustrated, animated portrait** shows instead (`features/conversation/Portrait.tsx`).
+    VANI) the **illustrated, animated portrait** shows instead (`features/conversation/Portrait.tsx`).
     That portrait blinks, talks and follows the line's mood (calm / worried / upset).
   - Settings → Appearance → "Talking 3D parents" turns it off on older phones.
   - A line with a `videoUrl` (set in Content) shows that video instead, with the line as captions.

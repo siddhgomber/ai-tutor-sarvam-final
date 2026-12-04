@@ -15,7 +15,7 @@
 ``{"type":"story","story":{...Story}}`` result.
 
 Security: same checks as the HTTP API — Origin must be this site (or an allowed/embedding origin),
-the HttpOnly learner cookie must be valid and she must have accepted how ELSA works; results are
+the HttpOnly learner cookie must be valid and she must have accepted how VANI works; results are
 rate-limited per learner, the stream is size-capped, and at most two sockets per learner are open.
 Audio and transcripts are never logged.
 """
@@ -343,7 +343,7 @@ class StoryBridge(Bridge):
     async def prepare(self, start: dict[str, Any]) -> None:
         async with self.st.db.sessionmaker() as db:
             if (await self.learner(db)).consented_at is None:
-                raise ClientError("consent_required", "Please read and accept how ELSA works first")
+                raise ClientError("consent_required", "Please read and accept how VANI works first")
 
     async def finish(self) -> dict[str, Any]:
         words = await self.transcript()

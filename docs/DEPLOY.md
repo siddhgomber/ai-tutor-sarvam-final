@@ -1,6 +1,6 @@
-# Deploying ELSA
+# Deploying VANI
 
-ELSA is one Docker image: the React app and the FastAPI backend in one container, plus
+VANI is one Docker image: the React app and the FastAPI backend in one container, plus
 PostgreSQL. The image starts with no setup at all: without `DATABASE_URL` it runs on SQLite inside
 the container (fine for a trial, but put `/app/backend/data` on a volume or add PostgreSQL before
 real teachers use it), and without `ENTRY_LINK_SECRET` it makes its own link key on first start. It needs HTTPS (session cookies are `Secure`) and a long-running server (the realtime
@@ -46,18 +46,18 @@ any time from the console (Settings).
 
 ## Option A2: Railway
 
-`railway.toml` builds the Dockerfile and health-checks `/api/ready`. ELSA listens on Railway's
+`railway.toml` builds the Dockerfile and health-checks `/api/ready`. VANI listens on Railway's
 `PORT` automatically.
 
-1. In the Railway project, add **New → Database → PostgreSQL** (next to the ELSA service).
-2. On the ELSA service, open **Variables** and add:
+1. In the Railway project, add **New → Database → PostgreSQL** (next to the VANI service).
+2. On the VANI service, open **Variables** and add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (a reference to the database; Railway fills it in);
    - `OPENAI_API_KEYS` and `SARVAM_API_KEY` (mark them as secret), and `HOST_API_KEY` if Buddy's World fetches reminders;
    - `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` for the first start (remove them afterwards).
-   `ENTRY_LINK_SECRET` is optional: without it ELSA makes its own key on first start.
+   `ENTRY_LINK_SECRET` is optional: without it VANI makes its own key on first start.
 3. Deploy. `/api/ready` should show `"database_kind": "postgresql"`. If it shows
    `"database_fallback": true` (and the log says `database_fallback_sqlite`), `DATABASE_URL` isn't
-   reaching the ELSA service. The app still runs, but on SQLite inside the container, and Railway
+   reaching the VANI service. The app still runs, but on SQLite inside the container, and Railway
    wipes that disk on every deploy. Fix the variable, or attach a Railway volume at `/app/backend/data`
    to keep SQLite.
 4. Copy the link key for Buddy's World from the admin console (Settings → Buddy's World link key), or
@@ -92,7 +92,7 @@ elsa.example.org {
 ```
 
 WebSockets pass through Caddy as is. With nginx, add `proxy_set_header Upgrade $http_upgrade;`
-and `proxy_set_header Connection "upgrade";`, and keep `X-Forwarded-Proto` so ELSA knows it's
+and `proxy_set_header Connection "upgrade";`, and keep `X-Forwarded-Proto` so VANI knows it's
 on HTTPS.
 
 **Backups** (PostgreSQL, daily, kept for 14 days):
@@ -119,10 +119,10 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `SARVAM_API_KEY` | Saaras v4 (hearing) and Bulbul v4 Flash (voice) (secret). |
 | `EVALUATOR` | `luna` (the real stack) or `rules` (offline). |
 | `HOST_API_KEY` | Turns on the reminders feed for Buddy's World. |
-| `EMBED_ORIGINS` | Only if Buddy's World shows ELSA in an `<iframe>`. |
+| `EMBED_ORIGINS` | Only if Buddy's World shows VANI in an `<iframe>`. |
 | `SCHOOL_TIMEZONE` | Streaks, school days and reminder times (default `Asia/Kolkata`). |
 | `FORWARDED_ALLOW_IPS` | Proxies trusted for `X-Forwarded-For` / `-Proto` (default `*`, right for Railway and Render). On your own server, set the reverse proxy's address. |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`), ELSA (`ritu_en_edtech`). |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`), VANI (`ritu_en_edtech`). |
 | `VOICE_NEW_CHARS_PER_DAY` | Cap on new characters sent to Bulbul per day (0 = none). |
 
 Run **one** app container. Rate limits and the realtime sockets live in memory.

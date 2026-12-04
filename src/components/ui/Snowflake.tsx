@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { cn } from '@/lib/cn';
 
 /**
- * ELSA's XP: a chunky, colourful snowflake (Buddy's World illustrated-icon style, like Duolingo's
+ * VANI's XP: a chunky, colourful snowflake (Buddy's World illustrated-icon style, like Duolingo's
  * XP bolt). Decorative: always paired with a number and words.
  */
 export function Snowflake({ size = 24, className }: { size?: number; className?: string }) {

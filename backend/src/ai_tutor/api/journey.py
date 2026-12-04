@@ -233,7 +233,7 @@ async def tell_story(
 ) -> StoryOut:
     """Spoken story, recorded and uploaded (when the realtime socket /ws/story is unavailable)."""
     if learner.consented_at is None:
-        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how ELSA works first")
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how VANI works first")
     limit(request, "replies", f"learner:{learner.id}")
     data, mime = await _read_audio(request, audio)
     if data is None and not (transcript or "").strip():

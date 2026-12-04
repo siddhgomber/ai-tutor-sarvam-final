@@ -71,7 +71,7 @@ export default function CertificatePage() {
 
 function Earned({ certificate: c }: { certificate: Certificate }) {
   const [busy, setBusy] = useState(false);
-  const fileName = `ELSA-certificate-${c.name.replace(/\s+/g, '-')}.png`;
+  const fileName = `VANI-certificate-${c.name.replace(/\s+/g, '-')}.png`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const download = useCallback(async () => {

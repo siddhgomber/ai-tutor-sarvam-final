@@ -99,7 +99,7 @@ def cookie_secure(request: Request, settings: Settings) -> bool:
         _warned_plain_http = True
         log.warning(
             "cookie_plain_http",
-            hint="ELSA is served over plain http on a non-localhost address, so its cookies can't be Secure. "
+            hint="VANI is served over plain http on a non-localhost address, so its cookies can't be Secure. "
             "Use HTTPS (a reverse proxy) for real use.",
         )
     return False

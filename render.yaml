@@ -1,7 +1,7 @@
-# Render blueprint: ELSA (Docker) + PostgreSQL, in Singapore (closest region to India).
+# Render blueprint: VANI (Docker) + PostgreSQL, in Singapore (closest region to India).
 # New → Blueprint → pick this repo. Render asks for the values marked sync: false.
 # Render serves HTTPS, so the Secure session cookie works as is. See docs/DEPLOY.md.
-# If Buddy's World shows ELSA in an <iframe>, add EMBED_ORIGINS=https://<its origin> in the dashboard.
+# If Buddy's World shows VANI in an <iframe>, add EMBED_ORIGINS=https://<its origin> in the dashboard.
 services:
   - type: web
     name: elsa

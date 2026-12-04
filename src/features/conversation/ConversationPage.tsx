@@ -16,7 +16,7 @@ import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, W
 import { Pill } from '@/components/ui/Pill';
 import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
-import { CorrectionCard, LiveBubble, ParentBubble, UserBubble } from './ChatBubbles';
+import { CorrectionCard, LiveBubble, ParentBubble, UserBubble, WellSaidSheet } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
 import { RetryCard } from './RetryCard';
 import { lookFor, sceneFor } from './portraitLook';
@@ -72,6 +72,8 @@ export default function ConversationPage() {
   const retrying = phase === 'retry' || (phase === 'requesting' && c.reply?.outcome === 'retry');
   const responseLabel = t.conversation.responseOf(position, total);
   const showStage = !chat && phase !== 'feedback';
+  // A clean reply (S12): "Well said!" comes up as a sheet over the bottom of the conversation.
+  const wellSaid = phase === 'feedback' && !c.isBaseline && Boolean(c.reply) && !c.reply?.feedback.fix && c.reply?.outcome !== 'moved_on';
   const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
@@ -81,19 +83,19 @@ export default function ConversationPage() {
       <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
       {/* Tablet and web (W01): the parent and the scene stay on the left, the conversation on the right. */}
       {wide && (
-      <aside className="flex w-[521px] shrink-0 flex-col border-r border-edge px-[20px] pt-[20px]">
+      <aside className="flex w-[548px] shrink-0 flex-col border-r border-edge bg-panel px-[24px] pt-[24px]">
         <AvatarStage
           character={moment.character}
           line={c.parentLine}
           speaking={c.speakingParent}
           compact={false}
-          tall
+          wide
           videoUrl={turn.videoUrl}
           scene={sceneFor(moment)}
           mood={turn.mood}
           thinking={phase === 'checking'}
         />
-        <p className="mt-[12px] rounded-[14px] bg-panel px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
+        <p className="mt-[12px] rounded-[14px] bg-surface px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
           <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
         </p>
       </aside>
@@ -168,7 +170,7 @@ export default function ConversationPage() {
             </div>
           )}
 
-          {phase === 'feedback' && c.reply && !c.isBaseline && (
+          {phase === 'feedback' && c.reply && !c.isBaseline && !wellSaid && (
             <div className="mt-[11.5px] flex flex-col gap-[11.5px]">
               {c.reply.outcome === 'moved_on' && c.reply.answer && <MovedOn reply={c.reply} />}
               <CorrectionCard reply={c.reply} />
@@ -187,7 +189,7 @@ export default function ConversationPage() {
                 <Notice icon={<ChatsIcon size={20} strokeWidth={2.2} />} title={t.conversation.redirectTitle} body={c.reply.reprompt} alert />
               ) : (
                 <div className="w-full">
-                  <HintPanel key={turn.id} hint={turn.hint} redo={run.runNumber > 1 && !c.isBaseline} />
+                  <HintPanel key={turn.id} hint={turn.hint} />
                 </div>
               )}
             </div>
@@ -195,7 +197,18 @@ export default function ConversationPage() {
         </Talk>
       </main>
 
-      <Footer c={c} offline={offline} micOff={micOff} chat={chat} />
+      {wellSaid && c.reply ? (
+        <WellSaidSheet
+          reply={c.reply}
+          busy={c.advancing}
+          onContinue={() => {
+            requestMicFocus();
+            c.goOn();
+          }}
+        />
+      ) : (
+        <Footer c={c} offline={offline} micOff={micOff} chat={chat} />
+      )}
       </div>
       </div>
       <Announcer phase={phase} reply={c.reply} />
@@ -293,7 +306,7 @@ function Transcript({
   const plain = (r: Reply): Reply => ({ ...r, feedback: { ...r.feedback, fix: null, moreFixes: [] } });
   const lineOf = (turnId: string, scripted: string) => parentLineAt(run, run.turnIds.indexOf(turnId), scripted);
   const shown = all && phase !== 'feedback' ? items : items.slice(-1);
-  // While she speaks (and while ELSA reads it) the parent's face steps aside for her words.
+  // While she speaks (and while VANI reads it) the parent's face steps aside for her words.
   const speaking = !chat && (phase === 'listening' || phase === 'checking');
 
   return (

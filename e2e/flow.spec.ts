@@ -93,16 +93,16 @@ async function finishLine(page: Page) {
 
 test('day 0 to a finished moment, end to end', async ({ page }) => {
   test.setTimeout(90_000); // a whole moment, with an accessibility check on every screen
-  // Meet ELSA: shown once, then Home.
+  // Meet VANI: shown once, then Home.
   await page.goto('/?demo=reset');
-  await expect(page.getByRole('heading', { name: 'Hi, I’m ELSA' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hi, I’m VANI' })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Let’s start' }).click();
 
-  // Home: no moments done yet; how ELSA works; the first one is ready to start.
+  // Home: no moments done yet; the first one is ready to start.
   await expect(page.getByRole('heading', { name: 'Hi Priya!' })).toBeVisible();
   await expect(page.getByText('0 of 5 moments done').first()).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'How ELSA works' })).toBeVisible();
+  await expect(page.getByText('Only you see your practice')).toBeVisible();
   await expectAccessible(page);
 
   // Learn → role-play.
@@ -117,6 +117,9 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await expectAccessible(page);
   // No full answer to read out: a few words to start from. The whole chat and the leave sheet are accessible too.
   await expect(page.getByRole('button', { name: /full answer/i })).toHaveCount(0);
+  await page.getByRole('button', { name: 'open the hint' }).click();
+  await expect(page.getByText('She will…')).toBeVisible();
+  await expectAccessible(page);
   await page.getByRole('button', { name: 'Show chat' }).click();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Hide chat' }).click();
@@ -125,8 +128,8 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await replyOnce(page);
   const retry = page.getByRole('region', { name: 'Have another go' });
   await expect(retry).toContainText('Almost! Have another go at your reply to Ria’s mother.');
-  await retry.getByRole('button', { name: 'Show a hint' }).click();
-  await expect(retry.getByText('Hint 1')).toBeVisible();
+  await retry.getByRole('button', { name: 'open the hint' }).click();
+  await expect(retry.getByText('Think about when this happens.')).toBeVisible();
   await expectAccessible(page);
   await say(page, 'Good morning! Don’t worry, she will settle in quickly.');
   await replyOnce(page);
@@ -225,8 +228,8 @@ test.describe('dark appearance', () => {
     await page.getByRole('button', { name: 'Start the role-play' }).click();
     await replyOnce(page);
     const retry = page.getByRole('region', { name: 'Have another go' });
-    await retry.getByRole('button', { name: 'Show a hint' }).click();
-    await expect(retry.getByText('Hint 1')).toBeVisible();
+    await retry.getByRole('button', { name: 'open the hint' }).click();
+    await expect(retry.getByText('Think about when this happens.')).toBeVisible();
     await expectAccessible(page);
 
     await speakSeveralSlips(page);

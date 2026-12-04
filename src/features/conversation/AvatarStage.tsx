@@ -42,6 +42,8 @@ interface AvatarStageProps {
   onHearAgain?: () => void;
   /** The tall tile beside the conversation on tablet and web. */
   tall?: boolean;
+  /** The landscape scene in the tablet and web sidebar (W01): the phone's stage, scaled up. */
+  wide?: boolean;
 }
 
 /**
@@ -62,9 +64,10 @@ export const AvatarStage = memo(function AvatarStage({
   pip,
   onHearAgain,
   tall = false,
+  wide = false,
 }: AvatarStageProps) {
   const look = lookFor(character);
-  // Parents get the talking 3D head; ELSA, the coach, keeps her own illustrated look.
+  // Parents get the talking 3D head; VANI, the coach, keeps her own illustrated look.
   const [three, setThree] = useState<'off' | 'loading' | 'on'>(() => (look.kind !== 'coach' && wants3dAvatar() ? 'loading' : 'off'));
   const man = look.kind === 'man';
   const captions = useMemo(() => `data:text/vtt;charset=utf-8,${encodeURIComponent(`WEBVTT\n\n00:00.000 --> 10:00.000\n${line}\n`)}`, [line]);
@@ -72,7 +75,7 @@ export const AvatarStage = memo(function AvatarStage({
     <figure
       className={cn(
         'relative overflow-hidden rounded-[3px] bg-[#26313d] transition-[height] duration-300 ease-out',
-        tall ? 'h-[471px]' : compact === 'feedback' ? 'h-[150px]' : compact === 'chat' ? 'h-[160px]' : 'h-[172.3px]',
+        tall ? 'h-[471px]' : wide ? 'h-[240px]' : compact === 'feedback' ? 'h-[150px]' : compact === 'chat' ? 'h-[160px]' : 'h-[172.3px]',
       )}
     >
       {videoUrl ? (

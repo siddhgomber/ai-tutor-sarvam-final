@@ -154,7 +154,7 @@ def create_app(
         if settings.sqlite_fallback and not settings.allow_sqlite_in_production:
             log.warning(
                 "database_fallback_sqlite",
-                hint="No PostgreSQL configured (DATABASE_URL is empty), so ELSA is using SQLite inside the "
+                hint="No PostgreSQL configured (DATABASE_URL is empty), so VANI is using SQLite inside the "
                 "container. Practice data is lost on redeploy unless /app/backend/data is on a volume. "
                 "Add PostgreSQL and set DATABASE_URL (docs/DEPLOY.md).",
             )

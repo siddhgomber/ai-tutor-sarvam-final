@@ -1,5 +1,5 @@
 <#
-  ELSA / AI Tutor - Docker smoke test for Windows (Docker Desktop).
+  VANI / AI Tutor - Docker smoke test for Windows (Docker Desktop).
 
   Right-click > "Run with PowerShell", or in PowerShell:
       powershell -ExecutionPolicy Bypass -File scripts\docker-check.ps1
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $log = Join-Path $root 'docker-check.log'
-Set-Content -Path $log -Value "ELSA docker check  $(Get-Date -Format s)" -Encoding UTF8
+Set-Content -Path $log -Value "VANI docker check  $(Get-Date -Format s)" -Encoding UTF8
 
 function Say([string]$msg) { Write-Host $msg; Add-Content -Path $log -Value $msg -Encoding UTF8 }
 function Redact([string]$text) {

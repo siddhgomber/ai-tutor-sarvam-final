@@ -59,7 +59,7 @@ async def enter(
         entry = EntryIn(uid=uid or "", name=name or "", centre=centre or None)
     except ValidationError:
         return message_page(
-            400, "Can’t open ELSA", "The app sent an invalid ID or name. Please open ELSA again from Buddy’s World."
+            400, "Can’t open VANI", "The app sent an invalid ID or name. Please open VANI again from Buddy’s World."
         )
 
     learner = await db.scalar(select(Learner).where(Learner.uid == entry.uid))
@@ -128,21 +128,21 @@ def rejected_page(reason: str) -> HTMLResponse:
         return message_page(
             403,
             "This link has expired",
-            "For your privacy, ELSA links only work for a few minutes. Please open ELSA again from Buddy’s World.",
+            "For your privacy, VANI links only work for a few minutes. Please open VANI again from Buddy’s World.",
         )
     return message_page(
         403,
-        "Can’t open ELSA",
-        "This link couldn’t be checked. Please open ELSA again from Buddy’s World. If it keeps happening, tell "
-        "your ELSA admin (they can see why in the admin console).",
+        "Can’t open VANI",
+        "This link couldn’t be checked. Please open VANI again from Buddy’s World. If it keeps happening, tell "
+        "your VANI admin (they can see why in the admin console).",
     )
 
 
 def cookie_blocked_page() -> HTMLResponse:
     return message_page(
         403,
-        "ELSA couldn’t keep you signed in",
-        "This browser or app didn’t save ELSA’s sign-in. Allow cookies for this site, or open ELSA again from "
+        "VANI couldn’t keep you signed in",
+        "This browser or app didn’t save VANI’s sign-in. Allow cookies for this site, or open VANI again from "
         "Buddy’s World.",
     )
 
@@ -151,5 +151,5 @@ def denied_page() -> HTMLResponse:
     return message_page(
         403,
         "Session not available",
-        "This practice session has ended or expired. Please open ELSA again from Buddy’s World.",
+        "This practice session has ended or expired. Please open VANI again from Buddy’s World.",
     )

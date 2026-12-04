@@ -295,7 +295,7 @@ async def certificate(journey: Journey) -> CertificateOut:
 ENCOURAGEMENT_KEY = "encouragement"
 NUDGES = (
     "A quick practice? Five minutes is enough today.",
-    "Ready for today's moment? ELSA is here when you are.",
+    "Ready for today's moment? VANI is here when you are.",
     "One short role-play today keeps your English warm.",
 )
 LAST_NUDGE_HOUR = 20  # never after 8 pm

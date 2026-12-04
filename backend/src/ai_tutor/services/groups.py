@@ -97,10 +97,10 @@ async def home_summary(db: AsyncSession, learner: Learner, tz: str) -> HomeGroup
 
 def _require(learner: Learner) -> str:
     if learner.consented_at is None:
-        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how ELSA works first")
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how VANI works first")
     if not learner.centre:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "Groups need your centre. Please open ELSA again from Buddy's World."
+            status.HTTP_409_CONFLICT, "Groups need your centre. Please open VANI again from Buddy's World."
         )
     return learner.centre
 
