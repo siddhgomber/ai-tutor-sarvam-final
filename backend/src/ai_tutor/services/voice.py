@@ -1,35 +1,53 @@
-"""Spoken lines in Gemini's native voice (the same Live model and voices as the Live tutor).
+"""Spoken lines in Sarvam Bulbul v4 Flash (Indian English voices), English only.
 
-The parent's lines and the coach's "say it like this" lines are fixed or come from feedback, so they
-are synthesised once, checked, and cached on disk as WAV:
+Bulbul is billed per character, so the cost is kept down in four ways:
 
-* Gemini Live performs each line with a voice-actor prompt. The take is checked against the line
-  (Gemini's own transcript, or a quick transcription when that's missing) and retried if words were
-  added or dropped.
-* Every published line is synthesised in the background at startup, so playback is instant.
-* Only text the app itself shows the learner can be voiced (see ``VoiceService.allowed``), so the
-  endpoint can't be used as a general text-to-speech service.
+* Sentence cache: every line is split into sentences, and each sentence is recorded once per voice and
+  kept on disk as WAV. A line is played by joining its sentences, so "That's a relief! Ma'am, she ate
+  well." costs nothing when both sentences were heard before, in any line, by any teacher.
+* Fixed wording: the coach's praise, the parent's reactions and goodbye (evaluator.py) and every published
+  line are recorded in the background at startup, so most lines are already paid for.
+* Only text the app itself shows the learner can be voiced (``VoiceService.allowed``), so the endpoint
+  can't be used as a general text-to-speech service.
+* A daily cap on NEW characters sent to Bulbul (VOICE_NEW_CHARS_PER_DAY); past it the browser's own
+  voice is used until the next day.
+
+Every line is checked to be English only before it is sent: Bulbul is always asked for en-IN.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, ClassVar, Protocol
+from typing import Any, Protocol
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..logs import log
-from ..models import Learner, Moment
-from .audio import VOICE_RATE, duration_ms, pcm_to_wav, plausible_duration, similarity, trim_silence
+from ..models import Learner, Moment, Reply, Run
+from .audio import VOICE_RATE, pcm_to_wav, resample, trim_silence, wav_to_pcm
 from .content import published_moments
-from .keys import Candidate, KeyPool
+from .evaluator import (
+    ASK_MORE_LINE,
+    GOODBYE_LINE,
+    PARENT_REACTIONS,
+    PRAISE_LINES,
+    SAFE_PARENT_LINE,
+    english_only,
+    split_sentences,
+)
 
-CACHE_VERSION = "1"  # bump to re-record everything (e.g. after a prompt change)
+CACHE_VERSION = "1"  # bump to re-record everything
+LANGUAGE = "en-IN"  # the voice speaks English only, always
+SENTENCE_GAP_MS = 140  # pause between joined sentences
+MAX_LINE_CHARS = 400
 
 # A parent who is a man speaks with the male voice: fathers, uncles, grandfathers, "Mr. Mehta".
 _MALE_WORDS = {
@@ -44,150 +62,79 @@ def is_male_character(name: str, role: str = "") -> bool:
     return bool(words & _MALE_WORDS)
 
 
-ACCEPT = 0.9  # letter similarity for a take to be used straight away
-FALLBACK_ACCEPT = 0.75  # the best of all takes is still used above this
-TRANSCRIPT_GRACE = 0.8  # seconds to wait for transcript text once the audio is complete
-CHECK_TIMEOUT = 5.0  # the fallback transcription is skipped (length check only) if it's slower
-
-
 class VoiceUnavailable(RuntimeError):
-    """No take could be produced; the browser falls back to its own voice."""
+    """No audio could be produced; the browser falls back to its own voice."""
 
 
 @dataclass(frozen=True)
 class VoiceProfile:
-    voice: str
-    persona: str
+    voice: str  # a Bulbul speaker id, e.g. "ritu_en_edtech"
 
 
 class Synthesizer(Protocol):
     name: str
 
     async def synthesize(self, text: str, profile: VoiceProfile) -> bytes:
-        """Return PCM16 mono 24 kHz audio of ``text`` read aloud."""
+        """Return PCM16 mono 24 kHz audio of ``text`` (one sentence) read aloud."""
         ...
 
 
-READ_PROMPT = """\
-You are a voice actor recording lines for an English-speaking practice app used by preschool
-teachers in India. Every message you receive is one line of dialogue from the script.
-Perform that line aloud exactly as written, word for word, as {persona}.
-Sound natural and human: warm, relaxed, conversational pace, clear Indian English.
-Do not add, drop or change any words, even if the line has grammar mistakes. Never reply to the
-line, answer its question, greet, explain or say anything else.
-"""
-
-AUTH_HINTS = ("401", "403", "API key", "API_KEY", "PERMISSION", "UNAUTHENTICATED")
-
-
-class GeminiLiveSynthesizer:
-    name = "gemini-live"
+class BulbulSynthesizer:
+    name = "bulbul"
 
     def __init__(
-        self, pool: KeyPool, model: str, *, check_model: str = "", takes: int = 3, timeout: float = 25.0
+        self, api_key: str, model: str = "bulbul:v4-flash", *, pace: float = 1.0, timeout: float = 20.0
     ) -> None:
-        self.pool = pool
+        self._key = api_key
         self.model = model
-        self.check_model = check_model
-        self.takes = takes
+        self.pace = pace
         self.timeout = timeout
+        self._client: Any = None
 
-    def _config(self, profile: VoiceProfile) -> Any:
-        from google.genai import types
+    def _sarvam(self) -> Any:
+        if self._client is None:
+            from sarvamai import AsyncSarvamAI
 
-        return types.LiveConnectConfig(
-            response_modalities=[types.Modality.AUDIO],
-            system_instruction=types.Content(parts=[types.Part(text=READ_PROMPT.format(persona=profile.persona))]),
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=profile.voice)
-                )
-            ),
-            output_audio_transcription=types.AudioTranscriptionConfig(),
-        )
-
-    async def _take(self, cand: Candidate, text: str, profile: VoiceProfile) -> tuple[bytes, str]:
-        loop = asyncio.get_running_loop()
-        chunks: list[bytes] = []
-        said: list[str] = []
-        connect = self.pool.client(cand).aio.live.connect(model=self.model, config=self._config(profile))
-        async with connect as session:
-            await session.send_realtime_input(text=text)
-            stream = session.receive().__aiter__()
-            generated_at: float | None = None
-            while True:
-                # All audio has arrived at generation_complete; turn_complete only comes once it would
-                # have finished *playing* (seconds later). Wait briefly for trailing transcript text.
-                wait = None if generated_at is None else max(0.0, generated_at + TRANSCRIPT_GRACE - loop.time())
-                try:
-                    msg = await asyncio.wait_for(stream.__anext__(), wait)
-                except (StopAsyncIteration, asyncio.TimeoutError):
-                    break
-                sc = msg.server_content
-                if sc is None:
-                    continue
-                if sc.model_turn:
-                    for part in sc.model_turn.parts or []:
-                        if part.inline_data and part.inline_data.data:
-                            chunks.append(part.inline_data.data)
-                if sc.output_transcription and sc.output_transcription.text:
-                    said.append(sc.output_transcription.text)
-                if sc.generation_complete and generated_at is None:
-                    generated_at = loop.time()
-                if sc.turn_complete:
-                    break
-        return b"".join(chunks), "".join(said)
-
-    async def _transcribe(self, cand: Candidate, pcm: bytes) -> str:
-        """Gemini's Live transcript of its own speech is sometimes missing: ask a fast model instead."""
-        from google.genai import types
-
-        if not self.check_model:
-            return ""
-        contents: list[Any] = [
-            "Transcribe this speech exactly, word for word. Reply with the words only.",
-            types.Part.from_bytes(data=pcm_to_wav(pcm, VOICE_RATE), mime_type="audio/wav"),
-        ]
-        response = await self.pool.client(cand).aio.models.generate_content(
-            model=self.check_model,
-            contents=contents,
-            config=types.GenerateContentConfig(temperature=0),
-        )
-        return response.text or ""
+            self._client = AsyncSarvamAI(api_subscription_key=self._key, timeout=self.timeout)
+        return self._client
 
     async def synthesize(self, text: str, profile: VoiceProfile) -> bytes:
-        best: tuple[float, bytes] = (0.0, b"")
-        for cand in self.pool.candidates():
-            for _ in range(self.takes):
-                try:
-                    pcm, said = await asyncio.wait_for(self._take(cand, text, profile), self.timeout)
-                except Exception as exc:  # noqa: BLE001 - network, quota, auth → next key
-                    log.warning("voice_take_failed", key=cand.label, error=type(exc).__name__)
-                    if any(h in str(exc) for h in AUTH_HINTS):
-                        self.pool.mark_bad(cand)
+        if not english_only(text):
+            raise VoiceUnavailable("not English")
+        last: Exception | None = None
+        for _ in range(2):  # one retry for a dropped connection
+            try:
+                result = await asyncio.wait_for(
+                    self._sarvam().text_to_speech.convert(
+                        text=text,
+                        language_code=LANGUAGE,
+                        speaker=profile.voice,
+                        model=self.model,
+                        pace=self.pace,
+                        speech_sample_rate=VOICE_RATE,
+                        output_audio_codec="wav",
+                    ),
+                    self.timeout,
+                )
+                pcm = b""
+                for item in getattr(result, "audios", None) or []:
+                    data, rate = wav_to_pcm(base64.b64decode(item))
+                    pcm += data if rate == VOICE_RATE else resample(data, rate, VOICE_RATE)
+                if not pcm:
+                    raise VoiceUnavailable("empty audio")
+                return trim_silence(pcm, VOICE_RATE)
+            except VoiceUnavailable:
+                raise
+            except Exception as exc:  # noqa: BLE001 - network, quota, auth: the browser voice takes over
+                last = exc
+                log.warning("bulbul_failed", error=type(exc).__name__)
+                if "401" in str(exc) or "403" in str(exc):
                     break
-                self.pool.mark_good(cand)
-                if pcm and not said.strip():
-                    with contextlib.suppress(Exception):
-                        said = await asyncio.wait_for(self._transcribe(cand, pcm), CHECK_TIMEOUT)
-                if said.strip():
-                    score = similarity(text, said)
-                else:  # couldn't check the words (transcript missing, checker busy): judge by length alone
-                    score = ACCEPT if plausible_duration(text, duration_ms(pcm, VOICE_RATE)) else 0.0
-                if pcm and score >= ACCEPT:
-                    return trim_silence(pcm, VOICE_RATE)
-                log.info("voice_take_rejected", score=round(score, 2))
-                if pcm and score > best[0]:
-                    best = (score, pcm)
-            if best[0] >= FALLBACK_ACCEPT:
-                break
-        if best[0] >= FALLBACK_ACCEPT:
-            return trim_silence(best[1], VOICE_RATE)
-        raise VoiceUnavailable("no usable take")
+        raise VoiceUnavailable(f"bulbul unavailable ({type(last).__name__})")
 
 
 class VoiceService:
-    """Disk cache + de-duplicated synthesis + the allow-list of speakable text."""
+    """Sentence cache on disk + de-duplicated synthesis + the allow-list of speakable text."""
 
     def __init__(
         self,
@@ -199,6 +146,7 @@ class VoiceService:
         model_tag: str,
         parent_voice_male: str | None = None,
         concurrency: int = 2,
+        new_chars_per_day: int = 0,
     ) -> None:
         self.synth = synth
         self.cache_dir = cache_dir
@@ -206,56 +154,69 @@ class VoiceService:
         self.parent_voice_male = parent_voice_male or parent_voice
         self.coach_voice = coach_voice
         self.model_tag = model_tag
+        self.new_chars_per_day = new_chars_per_day
         self._locks: dict[str, asyncio.Lock] = {}
         self._sem = asyncio.Semaphore(concurrency)
+        self._billed_day = ""
+        self.billed_chars = 0  # new characters sent to Bulbul today
 
     @property
     def enabled(self) -> bool:
         return self.synth is not None
 
-    TONES: ClassVar[dict[int, str]] = {
-        1: "calm and friendly",
-        2: "friendly but busy",
-        3: "worried and anxious",
-        4: "upset, frustrated and talking fast",
-    }
-
-    def parent(self, m: Moment, level: int = 1) -> VoiceProfile:
+    def parent(self, m: Moment) -> VoiceProfile:
         if m.kind == "baseline":  # the first chat is ELSA herself
-            return VoiceProfile(self.coach_voice, "ELSA, a warm, encouraging English coach meeting a teacher")
-        tone = self.TONES.get(level, self.TONES[1])
+            return self.coach()
         male = is_male_character(m.character_name, m.character_role or "")
-        return VoiceProfile(
-            self.parent_voice_male if male else self.parent_voice,
-            f"{m.character_name}, an Indian parent talking to their child's preschool teacher — {tone}",
-        )
+        return VoiceProfile(self.parent_voice_male if male else self.parent_voice)
 
     def coach(self) -> VoiceProfile:
-        return VoiceProfile(self.coach_voice, "a kind, confident Indian preschool teacher talking to a parent")
+        return VoiceProfile(self.coach_voice)
 
-    def _path(self, text: str, profile: VoiceProfile) -> Path:
-        key = "|".join((CACHE_VERSION, self.model_tag, profile.voice, profile.persona, text))
+    def _path(self, sentence: str, profile: VoiceProfile) -> Path:
+        key = "|".join((CACHE_VERSION, self.model_tag, LANGUAGE, profile.voice, sentence))
         return self.cache_dir / f"{hashlib.sha256(key.encode()).hexdigest()}.wav"
 
     def cached(self, text: str, profile: VoiceProfile) -> bool:
-        return self._path(text, profile).is_file()
+        return all(self._path(s, profile).is_file() for s in split_sentences(text))
 
-    async def wav(self, text: str, profile: VoiceProfile) -> bytes:
-        path = self._path(text, profile)
+    def _charge(self, chars: int) -> None:
+        today = datetime.now(timezone.utc).date().isoformat()
+        if today != self._billed_day:
+            self._billed_day, self.billed_chars = today, 0
+        if self.new_chars_per_day and self.billed_chars + chars > self.new_chars_per_day:
+            log.warning("voice_daily_cap_reached", cap=self.new_chars_per_day)
+            raise VoiceUnavailable("daily voice budget used")
+        self.billed_chars += chars
+
+    async def _sentence(self, sentence: str, profile: VoiceProfile) -> bytes:
+        """PCM of one sentence: from the cache, or recorded once (and only once, even when asked twice)."""
+        path = self._path(sentence, profile)
         if path.is_file():
-            return await asyncio.to_thread(path.read_bytes)
+            return (await asyncio.to_thread(wav_to_pcm, await asyncio.to_thread(path.read_bytes)))[0]
         if self.synth is None:
             raise VoiceUnavailable("voice disabled")
         lock = self._locks.setdefault(path.name, asyncio.Lock())
-        async with lock:
-            if path.is_file():  # made while we waited
-                return await asyncio.to_thread(path.read_bytes)
-            async with self._sem:
-                pcm = await self.synth.synthesize(text, profile)
-            data = pcm_to_wav(pcm, VOICE_RATE)
-            await asyncio.to_thread(self._write, path, data)
-        self._locks.pop(path.name, None)
-        return data
+        try:
+            async with lock:
+                if path.is_file():  # made while we waited
+                    return (await asyncio.to_thread(wav_to_pcm, await asyncio.to_thread(path.read_bytes)))[0]
+                self._charge(len(sentence))
+                async with self._sem:
+                    pcm = await self.synth.synthesize(sentence, profile)
+                await asyncio.to_thread(self._write, path, pcm_to_wav(pcm, VOICE_RATE))
+                return pcm
+        finally:
+            if not lock.locked():
+                self._locks.pop(path.name, None)
+
+    async def wav(self, text: str, profile: VoiceProfile) -> bytes:
+        text = " ".join(text.split())
+        if not text or len(text) > MAX_LINE_CHARS or not english_only(text):
+            raise VoiceUnavailable("not a speakable line")
+        gap = b"\0\0" * (VOICE_RATE * SENTENCE_GAP_MS // 1000)
+        pieces = [await self._sentence(s, profile) for s in split_sentences(text)]
+        return pcm_to_wav(gap.join(pieces), VOICE_RATE)
 
     @staticmethod
     def _write(path: Path, data: bytes) -> None:
@@ -270,32 +231,58 @@ class VoiceService:
         """The profile to speak ``text`` with, or None if the app never shows this learner that text."""
         from .learner import allowed_source  # local import: learner imports journey → voice-free
 
-        for m in await published_moments(db):
+        if not english_only(text):
+            return None
+        moments = await published_moments(db)
+        for m in moments:
             for t in m.turns:
                 if t.parent_line == text:
-                    return self.parent(m, t.min_level)
+                    return self.parent(m)
+        if text in PRAISE_LINES:
+            return self.coach()
+        # The parent's adaptive lines and the coach's praise from her own replies.
+        rows = await db.execute(
+            select(Run.moment_id, Reply.follow_up, Reply.spoken)
+            .join(Run, Reply.run_id == Run.id)
+            .where(Run.learner_id == learner.id, (Reply.follow_up == text) | (Reply.spoken == text))
+            .limit(1)
+        )
+        row = rows.first()
+        if row is not None:
+            moment_id, follow_up, _ = row
+            owner = next((x for x in moments if x.id == moment_id), None)
+            return self.parent(owner) if follow_up == text and owner is not None else self.coach()
         return self.coach() if await allowed_source(db, learner, text) else None
 
+    def fixed_lines(self) -> list[tuple[str, VoiceProfile]]:
+        """The fixed wording every teacher hears (praise, the parents' reactions and goodbye)."""
+        jobs = [(line, self.coach()) for line in PRAISE_LINES]
+        for voice in dict.fromkeys((self.parent_voice, self.parent_voice_male)):
+            for line in (*PARENT_REACTIONS, GOODBYE_LINE, ASK_MORE_LINE, SAFE_PARENT_LINE):
+                jobs.append((line, VoiceProfile(voice)))
+        return jobs
+
     async def prewarm(self, sessionmaker: Any) -> None:
-        """Record every published line that isn't cached yet (startup background task)."""
+        """Record every published sentence that isn't cached yet (startup background task)."""
         if self.synth is None:
             return
         async with sessionmaker() as db:
             moments = await published_moments(db)
-        jobs: list[tuple[str, VoiceProfile]] = []
+        jobs: list[tuple[str, VoiceProfile]] = self.fixed_lines()
         for m in moments:
             for t in m.turns:
-                jobs.append((t.parent_line, self.parent(m, t.min_level)))
+                jobs.append((t.parent_line, self.parent(m)))
                 if t.hint_kind == "sentence" and t.hint_text:
                     jobs.append((t.hint_text, self.coach()))
             for phrase in (m.lesson or {}).get("phrases", []):
                 if phrase.get("text"):
                     jobs.append((str(phrase["text"]), self.coach()))
-        todo = [(text, p) for text, p in jobs if not self.cached(text, p)]
+        sentences = list(dict.fromkeys((s, p) for text, p in jobs if english_only(text) for s in split_sentences(text)))
+        todo = [(s, p) for s, p in sentences if not self._path(s, p).is_file()]
         made = failures = 0
-        for text, profile in todo:
+        for sentence, profile in todo:
             try:
-                await self.wav(text, profile)
+                await self._sentence(sentence, profile)
                 made += 1
                 failures = 0
             except VoiceUnavailable:
@@ -303,7 +290,7 @@ class VoiceService:
                 if failures >= 3:
                     log.warning("voice_prewarm_stopped", made=made, remaining=len(todo) - made)
                     return
-        log.info("voice_prewarm_done", made=made, cached=len(jobs) - len(todo))
+        log.info("voice_prewarm_done", made=made, cached=len(sentences) - len(todo), billed_chars=self.billed_chars)
 
 
 async def cancel(task: asyncio.Task[None] | None) -> None:

@@ -3,8 +3,24 @@
 ELSA is one Docker image: the React app and the FastAPI backend in one container, plus
 PostgreSQL. The image starts with no setup at all: without `DATABASE_URL` it runs on SQLite inside
 the container (fine for a trial, but put `/app/backend/data` on a volume or add PostgreSQL before
-real teachers use it), and without `ENTRY_LINK_SECRET` it makes its own link key on first start. It needs HTTPS (session cookies are `Secure`) and a long-running server (Gemini Live
-uses WebSockets), so static hosts such as Vercel or Netlify can't run it.
+real teachers use it), and without `ENTRY_LINK_SECRET` it makes its own link key on first start. It needs HTTPS (session cookies are `Secure`) and a long-running server (the realtime
+listening uses WebSockets), so static hosts such as Vercel or Netlify can't run it.
+
+## Keys (read this first)
+
+The stack needs two keys: `OPENAI_API_KEYS` (GPT-6 Luna) and `SARVAM_API_KEY` (Saaras v4 + Bulbul v4
+Flash). Both are **server secrets**:
+
+- Set them only in your host's secret settings (Render / Railway variables) or in a git-ignored
+  `.env` on the server. Never in `VITE_*` variables, the frontend, a commit, a ticket or a chat.
+- Use **separate keys for preview/staging and for production**, each with a spending limit in the
+  OpenAI and Sarvam dashboards, so either can be revoked on its own.
+- Keys are only ever logged masked (`sk-abc…wxyz`). OpenAI calls use `store: false`.
+- Without both keys the app still runs, with the offline rule-based checker (`EVALUATOR=rules`) and
+  the browser's voice.
+- **Keep `/app/backend/data/voice` on a volume.** Bulbul is billed per character; each sentence is
+  recorded once into that folder and replayed free. Without a volume, a redeploy records them again.
+  `VOICE_NEW_CHARS_PER_DAY` caps new characters per day (default 200,000).
 
 ## Option A: Render (managed, about 15 minutes)
 
@@ -13,7 +29,8 @@ uses WebSockets), so static hosts such as Vercel or Netlify can't run it.
    - `elsa`: the Docker web service in Singapore, health-checked on `/api/ready`;
    - `elsa-db`: PostgreSQL.
 3. Render asks for:
-   - `GEMINI_API_KEYS`: the billed key(s);
+   - `OPENAI_API_KEYS`: GPT-6 Luna key(s), comma-separated;
+   - `SARVAM_API_KEY`: Saaras v4 + Bulbul v4 Flash;
    - `ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`: the first console admin (12+
      characters with upper case, lower case and a digit).
    `ENTRY_LINK_SECRET` and `HOST_API_KEY` are generated for you.
@@ -35,7 +52,7 @@ any time from the console (Settings).
 1. In the Railway project, add **New → Database → PostgreSQL** (next to the ELSA service).
 2. On the ELSA service, open **Variables** and add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (a reference to the database; Railway fills it in);
-   - `GEMINI_API_KEYS`, and `HOST_API_KEY` if Buddy's World fetches reminders;
+   - `OPENAI_API_KEYS` and `SARVAM_API_KEY` (mark them as secret), and `HOST_API_KEY` if Buddy's World fetches reminders;
    - `ADMIN_BOOTSTRAP_USERNAME` / `ADMIN_BOOTSTRAP_PASSWORD` for the first start (remove them afterwards).
    `ENTRY_LINK_SECRET` is optional: without it ELSA makes its own key on first start.
 3. Deploy. `/api/ready` should show `"database_kind": "postgresql"`. If it shows
@@ -55,7 +72,7 @@ On any Linux VM with Docker (a small one, say 2 vCPU and 2 GB RAM, is a reasonab
 ```bash
 git clone https://github.com/sobbify/ai-tutor.git && cd ai-tutor
 cp docker.env.example .env
-# Edit .env: POSTGRES_PASSWORD, GEMINI_API_KEYS, HOST_API_KEY (long random values, e.g.
+# Edit .env: OPENAI_API_KEYS, SARVAM_API_KEY, POSTGRES_PASSWORD, HOST_API_KEY (long random values, e.g.
 # `openssl rand -base64 36`), and for the first start ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD.
 # ENTRY_LINK_SECRET is optional: leave it empty and the app makes its own key.
 docker compose up -d --build
@@ -98,12 +115,15 @@ On Windows, `scripts\docker-check.ps1` builds, starts and smoke-tests the stack 
 | `ENVIRONMENT=production` | Secure cookies, HSTS, no API docs; always checks link signatures. |
 | `DATABASE_URL` | PostgreSQL. `postgres://…` and `?sslmode=require` URLs are accepted. Empty = SQLite fallback (warned). |
 | `ENTRY_LINK_SECRET` | Optional. 32+ random characters shared with Buddy's World. Empty, or under 16 characters (ignored with a warning) = the deployment makes and keeps its own key. |
-| `GEMINI_API_KEYS` | Billed key(s), comma-separated. Without a working key, replies show "try again". |
+| `OPENAI_API_KEYS` | GPT-6 Luna key(s), comma-separated (secret). Without a working key, replies show "try again". |
+| `SARVAM_API_KEY` | Saaras v4 (hearing) and Bulbul v4 Flash (voice) (secret). |
+| `EVALUATOR` | `luna` (the real stack) or `rules` (offline). |
 | `HOST_API_KEY` | Turns on the reminders feed for Buddy's World. |
 | `EMBED_ORIGINS` | Only if Buddy's World shows ELSA in an `<iframe>`. |
 | `SCHOOL_TIMEZONE` | Streaks, school days and reminder times (default `Asia/Kolkata`). |
 | `FORWARDED_ALLOW_IPS` | Proxies trusted for `X-Forwarded-For` / `-Proto` (default `*`, right for Railway and Render). On your own server, set the reverse proxy's address. |
-| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Gemini voices: mothers (`Kore`), fathers and "Mr." (`Charon`), ELSA (`Aoede`). |
+| `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | Bulbul v4 Flash speakers: mothers (`roopa_en_conversational`), fathers and "Mr." (`dev_en_conversational`), ELSA (`ritu_en_edtech`). |
+| `VOICE_NEW_CHARS_PER_DAY` | Cap on new characters sent to Bulbul per day (0 = none). |
 
 Run **one** app container. Rate limits and the realtime sockets live in memory.
 
@@ -114,8 +134,11 @@ Run **one** app container. Rate limits and the realtime sockets live in memory.
 - [ ] The link key is with Buddy's World's server team (admin console → Settings → Buddy's World link key).
 - [ ] A signed link from `python -m ai_tutor make-link <uid> <name>` opens the app; the same link
       edited by hand shows "This link has expired".
-- [ ] One full practice in Chrome on an Android phone: microphone prompt, a reply, feedback,
-      summary.
+- [ ] `docker compose exec app python -m ai_tutor audio-check` (or the service shell) runs Bulbul,
+      Saaras and GPT-6 Luna end to end with the production keys.
+- [ ] One full practice in Chrome on an Android phone: microphone prompt, a reply with a slip (the
+      reprompt and a hint), a right reply (praise and the parent's answer aloud), summary. Reload
+      mid-line: it picks up where it was.
 - [ ] Console: you can sign in, see the learner, download a backup. Bootstrap variables removed.
 - [ ] Buddy's World generates links on its server (not in the app) and opens them in a WebView
       with microphone permission.

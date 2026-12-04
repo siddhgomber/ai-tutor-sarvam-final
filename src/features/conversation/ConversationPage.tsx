@@ -18,8 +18,9 @@ import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
 import { CorrectionCard, LiveBubble, ParentBubble, UserBubble } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
+import { RetryCard } from './RetryCard';
 import { lookFor, sceneFor } from './portraitLook';
-import { useConversation, type ConversationPhase } from './useConversation';
+import { parentLineAt, useConversation, type ConversationPhase } from './useConversation';
 
 const isNetwork = (e: Error | null) => e instanceof ApiError && e.code === 'network';
 
@@ -40,8 +41,9 @@ function useOnline(): boolean {
 
 /**
  * The role-play: the parent on screen with the scene and her line, "Your turn" with a few words to
- * start from, one big mic. Her reply gets a grammar fix or "Well said!" right under her words, then
- * Continue. "Show chat" swaps the picture for the whole conversation so far.
+ * start from, one big mic. A reply with a slip gets a text reprompt and hints she can reveal, and she
+ * says it again (up to three tries); a right reply gets "Well said!" (said aloud by the coach), then
+ * Continue, and the parent answers. "Show chat" swaps the picture for the whole conversation so far.
  */
 export default function ConversationPage() {
   const { momentId = '' } = useParams();
@@ -51,9 +53,6 @@ export default function ConversationPage() {
   const wide = useMediaQuery('(min-width: 900px)');
   const [chat, setChat] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [fullAnswer, setFullAnswer] = useState(false);
-  const turnId = c.turn?.id;
-  useEffect(() => setFullAnswer(false), [turnId]);
 
   if (c.isLoading || c.error || !c.moment || !c.run || !c.turn) {
     return (
@@ -69,13 +68,10 @@ export default function ConversationPage() {
   const position = run.turnIndex + 1;
   const offline = !online || isNetwork(c.actionError);
   const micOff = c.micStatus === 'denied';
-  const waiting = phase === 'turn' || phase === 'not-heard' || phase === 'requesting';
+  const waiting = phase === 'turn' || phase === 'not-heard' || phase === 'redirect' || phase === 'requesting';
+  const retrying = phase === 'retry' || (phase === 'requesting' && c.reply?.outcome === 'retry');
   const responseLabel = t.conversation.responseOf(position, total);
   const showStage = !chat && phase !== 'feedback';
-  const sayAgain = () => {
-    requestMicFocus(); // keyboard flow: the mic takes focus for her next try
-    c.sayItAgain();
-  };
   const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
@@ -88,7 +84,7 @@ export default function ConversationPage() {
       <aside className="flex w-[521px] shrink-0 flex-col border-r border-edge px-[20px] pt-[20px]">
         <AvatarStage
           character={moment.character}
-          line={turn.parentLine}
+          line={c.parentLine}
           speaking={c.speakingParent}
           compact={false}
           tall
@@ -131,7 +127,7 @@ export default function ConversationPage() {
             <div>
             <AvatarStage
               character={moment.character}
-              line={turn.parentLine}
+              line={c.parentLine}
               speaking={c.speakingParent}
               compact={false}
               videoUrl={turn.videoUrl}
@@ -141,7 +137,7 @@ export default function ConversationPage() {
             />
             </div>
           )}
-          {showStage && !wide && !fullAnswer && (
+          {showStage && !wide && (
             <p className="mt-[10.8px] rounded-[14px] bg-panel px-[14.6px] pt-[8.4px] pb-[7.6px] text-[14px] leading-5 text-ink-2">
               <b className="font-bold text-ink">{t.conversation.sceneLabel}:</b> {moment.scene}
             </p>
@@ -166,9 +162,16 @@ export default function ConversationPage() {
           )}
           {phase === 'checking' && <p className="sr-only" role="status">{t.conversation.checking}</p>}
 
-          {phase === 'feedback' && c.reply && !c.isBaseline && (
+          {retrying && c.reply && (
             <div className="mt-[11.5px]">
-              <CorrectionCard reply={c.reply} onRetry={sayAgain} />
+              <RetryCard key={`${c.reply.turnId}:${c.reply.attempt}`} reply={c.reply} hints={c.hints} hintsAvailable={c.hintsAvailable} onHint={c.nextHint} busy={c.hintBusy} error={c.hintError} />
+            </div>
+          )}
+
+          {phase === 'feedback' && c.reply && !c.isBaseline && (
+            <div className="mt-[11.5px] flex flex-col gap-[11.5px]">
+              {c.reply.outcome === 'moved_on' && c.reply.answer && <MovedOn reply={c.reply} />}
+              <CorrectionCard reply={c.reply} />
             </div>
           )}
 
@@ -180,9 +183,11 @@ export default function ConversationPage() {
                 <MicOffCard onRetry={() => void c.startRecording()} />
               ) : phase === 'not-heard' ? (
                 <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
+              ) : phase === 'redirect' && c.reply?.reprompt ? (
+                <Notice icon={<ChatsIcon size={20} strokeWidth={2.2} />} title={t.conversation.redirectTitle} body={c.reply.reprompt} alert />
               ) : (
                 <div className="w-full">
-                  <HintPanel key={turn.id} hint={turn.hint} turnId={turn.id} redo={run.runNumber > 1 && !c.isBaseline} onReveal={setFullAnswer} />
+                  <HintPanel key={turn.id} hint={turn.hint} redo={run.runNumber > 1 && !c.isBaseline} />
                 </div>
               )}
             </div>
@@ -190,7 +195,7 @@ export default function ConversationPage() {
         </Talk>
       </main>
 
-      <Footer c={c} offline={offline} micOff={micOff} fullAnswer={fullAnswer} chat={chat} />
+      <Footer c={c} offline={offline} micOff={micOff} chat={chat} />
       </div>
       </div>
       <Announcer phase={phase} reply={c.reply} />
@@ -286,6 +291,7 @@ function Transcript({
     .map((id) => moment.turns.find((x) => x.id === id))
     .filter((x): x is Moment['turns'][number] => Boolean(x));
   const plain = (r: Reply): Reply => ({ ...r, feedback: { ...r.feedback, fix: null, moreFixes: [] } });
+  const lineOf = (turnId: string, scripted: string) => parentLineAt(run, run.turnIds.indexOf(turnId), scripted);
   const shown = all && phase !== 'feedback' ? items : items.slice(-1);
   // While she speaks (and while ELSA reads it) the parent's face steps aside for her words.
   const speaking = !chat && (phase === 'listening' || phase === 'checking');
@@ -296,19 +302,29 @@ function Transcript({
         const isCurrent = turn.id === items[items.length - 1]?.id;
         const past = run.replies.find((r) => r.turnId === turn.id);
         const parent = (
-          <ParentBubble key={`${turn.id}-p`} character={moment.character} text={turn.parentLine} speechId={`chat:${turn.id}`} named={isCurrent} face={!speaking} />
+          <ParentBubble key={`${turn.id}-p`} character={moment.character} text={lineOf(turn.id, turn.parentLine)} speechId={`chat:${turn.id}`} named={isCurrent} face={!speaking} />
         );
         if (!isCurrent) return [parent, past ? <UserBubble key={`${turn.id}-r`} reply={baseline ? plain(past) : past} showCorrection={!baseline} /> : null];
         let mine: ReactNode = null;
         if (phase === 'listening' || phase === 'checking') {
           mine = <LiveBubble key={`${turn.id}-live`} text={caption} active={phase === 'listening'} />;
-        } else if (phase === 'feedback' && reply) {
-          // The verdict card sits right under her words.
-          mine = <UserBubble key={`${turn.id}-now`} reply={baseline ? plain(reply) : reply} showCorrection={false} />;
+        } else if ((phase === 'feedback' || phase === 'retry' || phase === 'redirect') && reply) {
+          // The verdict card (or the reprompt) sits right under her words.
+          mine = <UserBubble key={`${turn.id}-now-${reply.attempt}`} reply={baseline ? plain(reply) : reply} showCorrection={false} />;
         }
         return [parent, mine];
       })}
     </ol>
+  );
+}
+
+/** After three tries: "Let's keep going. Here is one way to say it:" and her reply, put right. */
+function MovedOn({ reply }: { reply: Reply }) {
+  return (
+    <section aria-label={t.conversation.movedOnTitle} className="animate-rise rounded-[18px] bg-aqua px-[13.7px] pt-[11px] pb-[13.5px]">
+      <h2 className="text-[14.3px] leading-6 font-semibold text-ink-2">{reply.reprompt ?? t.conversation.movedOnTitle}</h2>
+      <p className="mt-[0.5px] text-[16.4px] leading-[23.1px] font-bold text-ink">“{reply.answer}”</p>
+    </section>
   );
 }
 
@@ -345,11 +361,11 @@ function requestMicFocus() {
   micFocusPending = true;
 }
 
-function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; offline: boolean; micOff: boolean; fullAnswer: boolean; chat: boolean }) {
+function Footer({ c, offline, micOff, chat }: { c: Conversation; offline: boolean; micOff: boolean; chat: boolean }) {
   const { phase } = c;
   const requesting = phase === 'requesting';
   const micRef = useRef<HTMLButtonElement>(null);
-  const micReady = phase === 'turn' && !c.speakingParent && !offline && !micOff;
+  const micReady = (phase === 'turn' || phase === 'retry' || phase === 'redirect') && !c.speakingParent && !offline && !micOff;
   useEffect(() => {
     if (!micReady || !micFocusPending) return;
     micFocusPending = false;
@@ -427,8 +443,18 @@ function Footer({ c, offline, micOff, fullAnswer, chat }: { c: Conversation; off
     );
   } else {
     // With the chat open the conversation needs the room: just the mic.
-    title = chat && phase === 'turn' ? null : fullAnswer ? t.conversation.ownWordsFirst : t.conversation.tapToSpeak;
-    sub = (chat && phase === 'turn') || fullAnswer ? null : requesting ? t.conversation.waitingForMic : phase === 'not-heard' ? t.conversation.nothingSaved : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
+    const again = phase === 'retry' || phase === 'redirect' || (requesting && Boolean(c.reply));
+    title = chat && phase === 'turn' ? null : again ? t.conversation.sayItOnceMore : t.conversation.tapToSpeak;
+    sub =
+      chat && phase === 'turn'
+        ? null
+        : requesting
+          ? t.conversation.waitingForMic
+          : phase === 'not-heard'
+            ? t.conversation.nothingSaved
+            : again
+              ? null
+              : (c.moment?.lesson?.callTip ?? '') || t.conversation.accentNote;
     main = (
       <BigMic
         ref={micRef}
@@ -481,9 +507,14 @@ function Announcer({ phase, reply }: { phase: ConversationPhase; reply: Reply | 
   if (phase === 'listening') message = t.conversation.listening;
   else if (phase === 'checking') message = t.conversation.checking;
   else if (phase === 'not-heard') message = t.conversation.notHeardTitle;
+  else if ((phase === 'retry' || phase === 'redirect') && reply?.reprompt) message = reply.reprompt;
   else if (phase === 'feedback' && reply) {
     const fix = reply.feedback.fix;
-    message = [...reply.feedback.positives, fix ? `${t.conversation.grammarFix}: ${fix.better}` : t.conversation.wellSaidTitle].filter(Boolean).join('. ');
+    const movedOn = reply.reprompt && reply.answer ? `${reply.reprompt} ${reply.answer}` : null;
+    message = [movedOn, ...reply.feedback.positives, fix ? `${t.conversation.grammarFix}: ${fix.better}` : t.conversation.wellSaidTitle]
+      .filter(Boolean)
+      .map((x) => String(x).replace(/[.!?:]+$/, ''))
+      .join('. ');
   }
   return (
     <p className="sr-only" aria-live="polite" aria-atomic="true">

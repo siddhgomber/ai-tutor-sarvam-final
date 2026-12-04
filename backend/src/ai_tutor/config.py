@@ -34,28 +34,45 @@ class Settings(BaseSettings):
     database_wait_seconds: float = 60
     auto_migrate: bool = True  # run `alembic upgrade head` at startup (single-instance deployments)
 
-    # Gemini (same key format as the Live tutor: JSON list, comma or newline separated)
-    gemini_api_keys: str = ""
-    gemini_backend: Literal["auto", "gemini", "vertex", "vertex-adc"] = "auto"
-    gemini_api_version: str = "v1beta"  # google-genai 3.x defaults to v1
-    # Fallback checker: a comma-separated chain, tried in order (free-tier quota is per model)
-    gemini_eval_model: str = "gemini-flash-latest,gemini-flash-lite-latest"
-    gemini_timeout_seconds: float = 30.0
-    # "rules" = offline rule-based evaluator (tests, demos without a key)
-    evaluator: Literal["gemini", "rules"] = "gemini"
+    # GPT-6 Luna checks each reply (OpenAI Responses API). Keys: JSON list, comma or newline separated;
+    # they are tried in turn, so a second key keeps the app working if one is used up. Server-side only:
+    # never put a key in a VITE_ variable or in the frontend.
+    openai_api_keys: str = ""
+    # A comma-separated chain, tried in order when a model is unavailable.
+    openai_eval_model: str = "gpt-6-luna"
+    openai_timeout_seconds: float = 25.0
+    # Free OpenAI moderation, run alongside every check ("" turns it off).
+    openai_moderation_model: str = "omni-moderation-latest"
+    # "rules" = offline rule-based checker (tests, demos without keys)
+    evaluator: Literal["luna", "rules"] = "luna"
 
-    # Realtime audio (Gemini Live, native audio — same model and voices as the Live tutor)
-    gemini_live_model: str = "gemini-3.8-live"
-    voice_enabled: bool = True  # parent/coach lines spoken by Gemini (else the browser's voice)
-    parent_voice: str = "Kore"  # mothers and other parents
-    parent_voice_male: str = "Charon"  # fathers, "Mr. …" (from the character's name or role)
-    coach_voice: str = "Aoede"  # ELSA, and the teacher's model answers
+    # Sarvam: Saaras v4 hears the teacher (speech to text, verbatim, Indian English) and Bulbul v4 Flash
+    # speaks the parent and coach lines (English only). Server-side only, like the OpenAI keys.
+    sarvam_api_key: str = ""
+    sarvam_stt_model: str = "saaras:v4"
+    # verbatim keeps her filler words and real mistakes; "transcribe" would tidy them away.
+    sarvam_stt_mode: Literal["verbatim", "transcribe", "codemix", "translit"] = "verbatim"
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    voice_enabled: bool = True  # parent/coach lines spoken by Bulbul (else the browser's voice)
+    parent_voice: str = "roopa_en_conversational"  # mothers and other parents
+    parent_voice_male: str = "dev_en_conversational"  # fathers, "Mr. …" (from the character's name or role)
+    coach_voice: str = "ritu_en_edtech"  # ELSA, and the teacher's model answers
+    voice_pace: float = Field(default=1.0, ge=0.5, le=2.0)
     voice_cache_dir: Path = BACKEND_DIR / "data" / "voice"
-    voice_prewarm: bool = True  # synthesise every published line in the background at startup
+    voice_prewarm: bool = True  # record every published sentence in the background at startup
     voice_rate_per_minute: int = 60
-    live_listen: bool = True  # stream the teacher's reply to Gemini Live for realtime captions
+    # Bulbul is billed per character. Sentences are recorded once and replayed free; this caps the NEW
+    # characters sent to Bulbul per day (0 = no cap). Past it, the browser's own voice is used.
+    voice_new_chars_per_day: int = 200_000
+    live_listen: bool = True  # stream the teacher's reply to Saaras while she speaks (live captions)
     max_listen_seconds: int = 60
     max_story_seconds: int = 120  # "Tell me what happened"
+
+    @field_validator("evaluator", mode="before")
+    @classmethod
+    def _evaluator(cls, v: object) -> object:
+        """An old EVALUATOR=gemini from before the switch means the live checker, now GPT-6 Luna."""
+        return "luna" if isinstance(v, str) and v.strip().lower() == "gemini" else v
 
     # Programme (school days, streak, nudges) run on the school's clock
     school_timezone: str = "Asia/Kolkata"
@@ -135,12 +152,6 @@ class Settings(BaseSettings):
         """A set ENTRY_LINK_SECRET is used when it has 16+ characters (32+ recommended; shorter ones are
         ignored with a warning and the deployment's own key is used instead). Never a reason not to start."""
         return len(self.entry_link_secret) >= MIN_LINK_SECRET
-        if len(self.entry_link_secret) < 32:
-            raise ValueError(
-                "Production needs signed entry links: set ENTRY_LINK_SECRET to a random string of 32+ characters "
-                "and share it with Buddy's World (docs/HOST-INTEGRATION.md)."
-            )
-        return self
 
     @field_validator("school_timezone")
     @classmethod

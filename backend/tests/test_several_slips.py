@@ -1,63 +1,84 @@
-"""Feedback names every slip in a reply (up to 4), each with its own category and its own
-one-change correction, plus the whole reply corrected when there are several."""
+"""Feedback names every slip in a reply, each with its own category and its own one-change correction,
+plus the whole reply corrected when there are several. On a retry they stay hidden (the hints lead her
+there); once the line is done (or after three tries) every one of them is shown."""
 
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from ai_tutor.schemas import GrammarFix, Slip
-from ai_tutor.services.evaluator import MAX_SLIPS, Evaluation, LineContext, focus, tidy
-from ai_tutor.services.listen import _tool, evaluation_from_args, reply_spec, story_from_args
+from ai_tutor.services.evaluator import (
+    MAX_ERRORS,
+    Answer,
+    GrammarError,
+    LineContext,
+    Signals,
+    focus,
+    tidy,
+)
 
 from .conftest import CSRF
 
 TWO_SLIPS = "Don't worry, she settle quickly. She have her favourite toy."
+CTX = LineContext(scene="s", character_name="Ria's mother", possessive="her", parent_line="Will she be okay?")
 
 
-def test_tidy_keeps_up_to_four_distinct_slips_with_clean_categories() -> None:
-    result = tidy(
-        Evaluation(
-            heard=True,
-            transcript="x",
-            positives=["Kind"],
-            fix=GrammarFix(wrong="settle", better="She will settle."),
-            tip="Use will.",
-            category="Verb tense",
-            more_fixes=[
-                Slip(wrong="Settle", better="She will settle!", category="tense"),  # the same slip again
-                Slip(wrong="have", better="She has a toy.", category="subject-verb-agreement"),
-                Slip(wrong="", better="  "),  # empty
-                Slip(wrong="in morning", better="In the morning.", category="articles"),
-                Slip(wrong="discuss about", better="We discuss it.", category="whatever"),
-                Slip(wrong="more better", better="It is better.", category="word-choice"),  # a fifth
-            ],
-            corrected="She will settle. She has a toy.",
-        )
+def err(original: str, correction: str, sentence: str, kind: str = "other") -> GrammarError:
+    return GrammarError(
+        original=original,
+        correction=correction,
+        type=kind,
+        explanation="A rule.",
+        fixed_sentence=sentence,  # type: ignore[arg-type]
     )
-    assert result.category == "tense" and result.fix and result.fix.better == "She will settle."
+
+
+def answer(errors: list[GrammarError], corrected: str | None = None) -> Answer:
+    return Answer(
+        status="on_topic",
+        has_mistakes=bool(errors),
+        spoken="",
+        follow_up="Okay, ma'am.",
+        errors=errors,
+        hints=[],
+        corrected=corrected,
+        positives=["Kind"],
+        signals=Signals(),
+    )
+
+
+def test_tidy_keeps_real_distinct_slips_with_clean_categories() -> None:
+    said = "She settle quickly. She have a toy. I will call in morning. We discuss about it. It is more better."
+    result = tidy(
+        answer(
+            [
+                err("settle", "will settle", "She will settle quickly.", "tense"),
+                err("Settle", "will settle", "She will settle quickly!", "tense"),  # the same slip again
+                err("have", "has", "She has a toy.", "agreement"),
+                err("go", "goes", "She goes."),  # never said: dropped, never invented
+                err("in morning", "in the morning", "I will call in the morning.", "article"),
+                err("discuss about", "discuss", "We discuss it.", "preposition"),
+                err("more better", "better", "It is better."),
+                err("It is", "It's", "It's more better."),  # a seventh
+            ],
+            corrected="She will settle quickly. She has a toy.",
+        ),
+        said,
+        CTX,
+    )
+    assert result.category == "tense" and result.fix and result.fix.better == "She will settle quickly."
     assert [(m.wrong, m.category) for m in result.more_fixes] == [
         ("have", "agreement"),
         ("in morning", "article"),
-        ("discuss about", "grammar"),
+        ("discuss about", "preposition"),
+        ("more better", "grammar"),
+        ("It is", "grammar"),
     ]
-    assert 1 + len(result.more_fixes) == MAX_SLIPS
-    assert result.corrected == "She will settle. She has a toy."
-    # One slip: no "All together" line (it would repeat the fix).
-    one = tidy(
-        Evaluation(
-            heard=True,
-            transcript="x",
-            positives=["Kind"],
-            fix=GrammarFix(wrong="settle", better="She will settle."),
-            corrected="She will settle.",
-        )
-    )
-    assert one.more_fixes == [] and one.corrected is None
-    # Extra slips without a main one: the first becomes the main fix.
-    promoted = tidy(
-        Evaluation(heard=True, transcript="x", positives=["Kind"], fix=None, more_fixes=[Slip(wrong="a", better="B.")])
-    )
-    assert promoted.fix == GrammarFix(wrong="a", better="B.") and promoted.category == "grammar"
+    assert 1 + len(result.more_fixes) == MAX_ERRORS
+    assert result.corrected == "She will settle quickly. She has a toy."
+    assert len(result.hints) == 3 and result.spoken == ""
+    # One slip: no "All together" line (it would repeat the fix), but the answer is her whole reply fixed.
+    one = tidy(answer([err("settle", "will settle", "She will settle.")], "She will settle."), "She settle.", CTX)
+    assert one.more_fixes == [] and one.corrected is None and one.answer == "She will settle."
 
 
 def test_each_fix_is_cut_to_the_sentence_that_changed() -> None:
@@ -70,79 +91,39 @@ def test_each_fix_is_cut_to_the_sentence_that_changed() -> None:
     )
     assert focus("She is free.", said) == "She is free."  # already one sentence
     result = tidy(
-        Evaluation(
-            heard=True,
-            transcript=said,
-            positives=["Kind"],
-            fix=GrammarFix(
-                wrong="meet to her", better="Yes sir, you can meet her tomorrow. She are free at ten o'clock."
-            ),
-            more_fixes=[
-                Slip(wrong="She are", better="Yes sir, you can meet to her tomorrow. She is free at ten o'clock.")
+        answer(
+            [
+                err("meet to her", "meet her", "Yes sir, you can meet her tomorrow. She are free at ten o'clock."),
+                err("She are", "She is", "Yes sir, you can meet to her tomorrow. She is free at ten o'clock."),
             ],
             corrected="Yes sir, you can meet her tomorrow. She is free at ten o'clock.",
-        )
+        ),
+        said,
+        CTX,
     )
     assert result.fix and result.fix.better == "Yes sir, you can meet her tomorrow."
     assert result.more_fixes[0].better == "She is free at ten o'clock."
     assert result.corrected == "Yes sir, you can meet her tomorrow. She is free at ten o'clock."  # the whole reply
 
 
-def test_live_tool_takes_a_list_of_slips_and_validates_it() -> None:
-    ctx = LineContext(scene="s", character_name="Ria's mother", possessive="her", parent_line="Hi", model_reply="Hi")
-    tool = _tool(reply_spec(ctx))
-    params = tool.function_declarations[0].parameters
-    slip = params.properties["more_fixes"]
-    assert slip.type.name == "ARRAY" and set(slip.items.properties) == {"wrong", "better", "tip", "category"}
-    result = evaluation_from_args(
-        {
-            "heard": True,
-            "transcript": TWO_SLIPS,
-            "positives": ["Kind"],
-            "fix_wrong": "settle",
-            "fix_better": "Don't worry, she will settle quickly.",
-            "tip": "Use will.",
-            "category": "tense",
-            "more_fixes": [
-                {
-                    "wrong": "have",
-                    "better": "She has her favourite toy.",
-                    "tip": "he/she → has",
-                    "category": "agreement",
-                },
-                "nonsense",
-                {"wrong": "x"},  # no better
-            ],
-            "corrected": "Don't worry, she will settle quickly. She has her favourite toy.",
-        }
+def reply(learner: TestClient, turn_id: str, text: str) -> dict[str, object]:
+    r = learner.post(
+        "/api/tutor/moments/morning-greeting/replies", data={"turn_id": turn_id, "transcript": text}, headers=CSRF
     )
-    assert result is not None and [m.category for m in result.more_fixes] == ["agreement"]
-    assert result.corrected and result.corrected.endswith("She has her favourite toy.")
-    story = story_from_args(
-        {
-            "heard": True,
-            "transcript": "A girl named Asha cry. She eat well.",
-            "positives": ["Clear"],
-            "fix_wrong": "cry",
-            "fix_better": "A girl named Asha cried.",
-            "category": "tense",
-            "more_fixes": [{"wrong": "eat", "better": "She eats well.", "tip": "", "category": "agreement"}],
-        }
-    )
-    assert story is not None and story.fix and "Asha" not in story.fix.better
-    assert [m.better for m in story.more_fixes] == ["She eats well."]
+    assert r.status_code == 200, r.text
+    body: dict[str, object] = r.json()
+    return body
 
 
 def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
-    r = learner.post(
-        "/api/tutor/moments/morning-greeting/replies",
-        data={"turn_id": run["turnIds"][0], "transcript": TWO_SLIPS},
-        headers=CSRF,
-    )
-    feedback = r.json()["feedback"]
-    assert feedback["category"] == "tense" and feedback["fix"]["better"] == "Don’t worry, she will settle quickly."
-    assert feedback["moreFixes"] == [
+    first = run["turnIds"][0]
+    tries = [reply(learner, first, TWO_SLIPS) for _ in range(3)]
+    assert [t["outcome"] for t in tries] == ["retry", "retry", "moved_on"]
+    assert tries[0]["feedback"]["fix"] is None and tries[0]["mistakesCount"] == 2  # type: ignore[index]
+    feedback = tries[2]["feedback"]
+    assert feedback["category"] == "tense" and feedback["fix"]["better"] == "Don’t worry, she will settle quickly."  # type: ignore[index]
+    assert feedback["moreFixes"] == [  # type: ignore[index]
         {
             "wrong": "have",
             "better": "She has her favourite toy.",
@@ -150,25 +131,22 @@ def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
             "category": "agreement",
         }
     ]
-    assert feedback["corrected"] == "Don’t worry, she will settle quickly. She has her favourite toy."
+    corrected = "Don’t worry, she will settle quickly. She has her favourite toy."
+    assert feedback["corrected"] == corrected and tries[2]["answer"] == corrected  # type: ignore[index]
+    assert tries[2]["reprompt"] == "Let's keep going. Here is one way to say it:"
 
     # Every corrected line can be heard.
-    for text in ("She has her favourite toy.", feedback["corrected"]):
+    for text in ("She has her favourite toy.", corrected):
         assert learner.post("/api/tutor/voice", json={"text": text}, headers=CSRF).status_code in (200, 204)
 
     # Finish the run: the summary keeps both slips for that line.
-    while not run["completed"]:
-        i = run["turnIndex"]
-        if i > 0:
-            learner.post(
-                "/api/tutor/moments/morning-greeting/replies",
-                data={"turn_id": run["turnIds"][i], "transcript": "Thank you, ma'am, I will check."},
-                headers=CSRF,
-            )
-        run = learner.post("/api/tutor/moments/morning-greeting/advance", headers=CSRF).json()
+    run = tries[2]["run"]
+    while not run["completed"]:  # type: ignore[index]
+        i = run["turnIndex"]  # type: ignore[index]
+        run = reply(learner, run["turnIds"][i], "Thank you, ma'am, I will check.")["run"]  # type: ignore[index]
     item = learner.get("/api/tutor/moments/morning-greeting/summary").json()["practise"][0]
     assert item["category"] == "tense" and [m["category"] for m in item["moreFixes"]] == ["agreement"]
-    assert item["corrected"] == feedback["corrected"]
+    assert item["corrected"] == corrected
 
 
 def test_story_names_several_slips(learner: TestClient) -> None:

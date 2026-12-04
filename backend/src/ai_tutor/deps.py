@@ -21,7 +21,7 @@ from .models import AdminSession, AdminUser, Learner, LearnerSession
 from .security.ratelimit import RateLimiter
 from .security.tokens import hash_token
 from .services.evaluator import Evaluator
-from .services.listen import Listener
+from .services.listen import Listener, Transcriber
 from .services.story import StoryCoach
 from .services.voice import VoiceService
 
@@ -59,7 +59,8 @@ class AppState:
     evaluator: Evaluator
     voice: VoiceService
     story_coach: StoryCoach
-    listener: Listener | None = None
+    listener: Listener | None = None  # Saaras streaming (live captions)
+    transcriber: Transcriber | None = None  # Saaras REST (uploads, and when the stream gave nothing)
     limits: dict[str, RateLimiter] = field(default_factory=dict)
     # Signs /in links: ENTRY_LINK_SECRET, or the key this deployment generated (set at startup).
     entry_events: EntryEvents = field(default_factory=lambda: EntryEvents())

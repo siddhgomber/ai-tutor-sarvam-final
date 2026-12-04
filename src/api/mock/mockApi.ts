@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 import {
   FeedbackSchema,
-  ReplySchema,
+  RunReplySchema,
   StorySchema,
   type Certificate,
   type Group,
@@ -15,6 +15,7 @@ import {
   type Progress,
   type SnowflakeItem,
   type SnowflakesEarned,
+  type HintResult,
   type Reply,
   type Run,
   type Story,
@@ -22,7 +23,7 @@ import {
 } from '@/types/tutor';
 import { ApiError, type SubmitReplyInput, type TutorApi } from '../types';
 import { LEARNER, MOMENTS, type MockMoment, type MockTurn } from './content';
-import { evaluateReply } from './evaluator';
+import { answerFor, evaluateReply, followUpFor, hintsFor, offTopic, praiseFor } from './evaluator';
 import { improvedWords } from '@/lib/improve';
 import { slipsOf } from '@/lib/slips';
 import { MAX_LEVEL, QUICK_LINES, WEEK_TITLES, isoDay, programmeState, streak, PROGRAMME_DAYS } from './programme';
@@ -32,7 +33,20 @@ import { MAX_LEVEL, QUICK_LINES, WEEK_TITLES, isoDay, programmeState, streak, PR
  * enough to exercise every screen; the backend stays the source of truth.
  */
 
-const STORAGE_KEY = 'ai-tutor:mock:v2';
+const STORAGE_KEY = 'ai-tutor:mock:v3';
+
+// RESPONSELEVEL, retries and hints: the same rules as backend/src/ai_tutor/services/journey.py.
+const LEVEL_START = 5;
+const MAX_TRIES = 3;
+const MAX_HINTS = 4;
+const hintsAllowed = (level: number) => Math.max(0, Math.min(MAX_HINTS, Math.floor((10 - level) / 2)));
+const clampLevel = (level: number) => Math.max(0, Math.min(10, level));
+const RETRY_TEXT = (name: string) => `Almost! Have another go at your reply to ${name}.`;
+const LAST_TRY_TEXT = (name: string) => `So close! One more try at your reply to ${name}.`;
+const MOVED_ON_TEXT = 'Let’s keep going. Here is one way to say it:';
+/** A run's RESPONSELEVEL and line state at the start. */
+const freshLine = () => ({ responseLevel: LEVEL_START, hintsUsed: 0, answerShown: false, lineHints: [] as string[], lineAnswer: '', results: {} as Record<string, unknown> });
+const REDIRECT_TEXT = (name: string) => `Oops, let’s stay in our conversation! Please reply to ${name}, just as you would at school.`;
 
 const StoredRunSchema = z.object({
   runNumber: z.int().check(z.minimum(1)),
@@ -40,7 +54,18 @@ const StoredRunSchema = z.object({
   completed: z.boolean(),
   kind: z.enum(['full', 'quick']),
   level: z.int().check(z.minimum(1)).check(z.maximum(4)),
-  replies: z.array(ReplySchema),
+  replies: z.array(RunReplySchema),
+  /** RESPONSELEVEL (0-10, starts at 5, never shown) and the current line's hints. */
+  responseLevel: z._default(z.int(), LEVEL_START),
+  hintsUsed: z._default(z.int(), 0),
+  answerShown: z._default(z.boolean(), false),
+  /** The current line's hints 1-3 and its answer (hint 4), for her latest try. */
+  lineHints: z._default(z.array(z.string()), []),
+  lineAnswer: z._default(z.string(), ''),
+  /** The full feedback of the latest try (shown once the line is done, hidden on a retry). */
+  lineFeedback: z.optional(FeedbackSchema),
+  /** Every saved result by reply id, so a resend is never checked twice. */
+  results: z._default(z.record(z.string(), z.unknown()), {}),
   /** Feedback on the first attempt at each turn — this is what progress dots measure. */
   firstAttempts: z.record(z.string(), z.object({ transcript: z.string(), feedback: FeedbackSchema })),
   /** Her local date when it was finished (snowflakes this week). */
@@ -155,7 +180,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
     if (!onboarded) return state;
     state.consented = true;
     if (baseline) {
-      state.runs[baseline.id] = [{ runNumber: 1, turnIndex: 0, completed: true, kind: 'full', level: 1, replies: [], firstAttempts: {} }];
+      state.runs[baseline.id] = [{ ...freshLine(), runNumber: 1, turnIndex: 0, completed: true, kind: 'full', level: 1, replies: [], firstAttempts: {} }];
     }
     return state;
   }
@@ -208,15 +233,45 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
 
   const toRun = (m: MockMoment, run: StoredRun): Run => {
     const turns = runTurns(m, run);
+    const index = Math.min(run.turnIndex, turns.length - 1);
+    const current = run.completed ? null : turns[index]?.id;
     return {
       momentId: m.id,
       runNumber: run.runNumber,
-      turnIndex: Math.min(run.turnIndex, turns.length - 1),
+      turnIndex: index,
       turnIds: turns.map((t) => t.id),
       kind: run.kind,
-      replies: run.replies,
+      // Her current line after a slip: the hints she revealed and how many more she may (for a resume).
+      replies: run.replies.map((r) =>
+        r.turnId === current && r.outcome === 'retry'
+          ? { ...r, hintsUsed: run.hintsUsed, hintsAvailable: hintsAllowed(run.responseLevel), hints: revealed(run) }
+          : r,
+      ),
       completed: run.completed,
     };
+  };
+
+  const revealed = (run: StoredRun): string[] =>
+    Array.from({ length: run.hintsUsed }, (_, i) => (i + 1 >= MAX_HINTS ? run.lineAnswer : (run.lineHints[i] ?? '')));
+
+  /** This line is done: on to the next one, or the run is complete after the last. */
+  const finishLine = (state: MockState, m: MockMoment, run: StoredRun) => {
+    const turns = runTurns(m, run);
+    run.hintsUsed = 0;
+    run.answerShown = false;
+    run.lineHints = [];
+    run.lineAnswer = '';
+    if (run.turnIndex >= turns.length - 1) {
+      run.completed = true;
+      run.completedOn = todayIso();
+      if (run.kind === 'full' && m.kind !== 'baseline') {
+        const right = turns.filter((t) => run.firstAttempts[t.id]?.feedback.fix === null).length / turns.length;
+        const current = state.levels[m.id] ?? 1;
+        if (right >= 0.75) state.levels[m.id] = Math.min(MAX_LEVEL, Math.max(current, run.level <= current ? run.level + 1 : run.level));
+        else state.levels[m.id] = current;
+      }
+      if (!state.certificateEarnedAt && stateOf(state).complete) state.certificateEarnedAt = new Date().toISOString();
+    } else run.turnIndex += 1;
   };
 
   const grammarResults = (m: MockMoment, run: StoredRun) => runTurns(m, run).map((t) => run.firstAttempts[t.id]?.feedback.fix === null);
@@ -416,6 +471,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         kind,
         level: m.kind === 'baseline' ? 1 : Math.min(MAX_LEVEL, stored + (harder ? 1 : 0)),
         replies: [],
+        ...freshLine(),
         firstAttempts: {},
       };
       state.runs[id] = [...kept, run];
@@ -427,53 +483,107 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       const m = findMoment(id);
       const state = load();
       requireConsent(state);
+      if (input.replyId) {
+        for (const r of runsOf(state, id)) {
+          const saved = r.results[input.replyId];
+          if (saved) return wait(saved as Reply);
+        }
+      }
       const run = openRun(state, id);
       if (!run) throw new ApiError('No active practice run', 409, 'conflict');
-      const turn = runTurns(m, run)[Math.min(run.turnIndex, runTurns(m, run).length - 1)];
+      const turns = runTurns(m, run);
+      const index = Math.min(run.turnIndex, turns.length - 1);
+      const turn = turns[index];
       if (!turn || turn.id !== input.turnId) throw new ApiError('That line is no longer current', 409, 'conflict');
       // No speech-to-text in this browser: pretend the scripted demo line was said.
       const transcript = input.transcript?.trim() || turn.demoReply;
       const feedback = evaluateReply(turn, transcript, m.possessive === 'his' ? 'his' : 'her');
       const previous = run.replies.find((r) => r.turnId === turn.id);
-      const reply: Reply = {
-        id: feedback.heard ? state.nextId++ : null,
-        turnId: turn.id,
-        transcript,
-        feedback,
-        attempt: (previous?.attempt ?? 0) + 1,
-        // After "Say it again": what she fixed since her last try at this line.
-        improved: previous?.feedback.fix ? improvedWords(previous.transcript, slipsOf(previous.feedback), transcript) : [],
-      };
-      if (feedback.heard) {
-        run.replies = [...run.replies.filter((r) => r.turnId !== turn.id), reply];
-        if (!run.firstAttempts[turn.id]) run.firstAttempts[turn.id] = { transcript, feedback };
-        if (m.kind !== 'baseline') markPractised(state);
+      const attempt = (previous?.attempt ?? 0) + 1;
+      const base = { turnId: turn.id, transcript, attempt };
+      if (!feedback.heard) return wait({ ...base, id: null, feedback, outcome: 'not_heard' } satisfies Reply);
+      if (offTopic(transcript)) {
+        run.responseLevel = clampLevel(run.responseLevel - 1);
+        const out: Reply = { ...base, id: null, feedback: { heard: true, positives: [], fix: null }, outcome: 'redirect', reprompt: REDIRECT_TEXT(m.character.name) };
+        out.run = toRun(m, run);
         save(state);
+        return wait(out);
       }
-      return wait(reply);
+      const baseline = m.kind === 'baseline';
+      const slip = Boolean(feedback.fix) && !baseline;
+      let outcome: 'retry' | 'next' | 'moved_on' = 'next';
+      if (slip) {
+        run.responseLevel = clampLevel(run.responseLevel - 1);
+        outcome = attempt < MAX_TRIES ? 'retry' : 'moved_on';
+        if (outcome === 'moved_on' && !run.answerShown) {
+          run.responseLevel = clampLevel(run.responseLevel - 1);
+          run.answerShown = true;
+        }
+      } else if (!baseline && attempt === 1) run.responseLevel = clampLevel(run.responseLevel + 1);
+      const nextLine = turns[index + 1]?.parentLine ?? null;
+      const fixes = slipsOf(feedback).length;
+      const reply: Reply = {
+        ...base,
+        id: state.nextId++,
+        // On a retry the slips stay hidden: the hints lead her to them.
+        feedback: outcome === 'retry' ? { heard: true, positives: feedback.positives, fix: null } : feedback,
+        // After another try: what she fixed since her last try at this line.
+        improved: previous && run.lineFeedback?.fix ? improvedWords(previous.transcript, slipsOf(run.lineFeedback), transcript) : [],
+        outcome,
+        mistakesCount: fixes,
+        spoken: outcome === 'next' && !baseline ? praiseFor(transcript) : null,
+        followUp: outcome === 'retry' || baseline ? null : followUpFor(transcript, nextLine),
+        answer: outcome === 'moved_on' ? answerFor(transcript, feedback) : null,
+      };
+      if (outcome === 'moved_on') reply.reprompt = MOVED_ON_TEXT;
+      run.replies = [...run.replies.filter((r) => r.turnId !== turn.id), reply];
+      if (!run.firstAttempts[turn.id]) run.firstAttempts[turn.id] = { transcript, feedback };
+      run.lineFeedback = feedback;
+      if (outcome === 'retry') {
+        run.lineHints = hintsFor(feedback);
+        run.lineAnswer = answerFor(transcript, feedback) ?? '';
+        reply.reprompt = (attempt === MAX_TRIES - 1 ? LAST_TRY_TEXT : RETRY_TEXT)(m.character.name);
+        reply.triesLeft = MAX_TRIES - attempt;
+        reply.hintsUsed = run.hintsUsed;
+        reply.hintsAvailable = hintsAllowed(run.responseLevel);
+        reply.hints = revealed(run);
+      } else {
+        finishLine(state, m, run);
+      }
+      if (!baseline) markPractised(state);
+      const out: Reply = { ...reply, run: toRun(m, run) };
+      if (input.replyId) run.results[input.replyId] = out;
+      save(state);
+      return wait(out);
     },
 
-    async advance(id) {
+    async revealHint(id, turnId, number): Promise<HintResult> {
       const m = findMoment(id);
       const state = load();
+      requireConsent(state);
       const run = openRun(state, id);
       if (!run) throw new ApiError('No active practice run', 409, 'conflict');
       const turns = runTurns(m, run);
-      const turn = turns[run.turnIndex];
-      if (!turn || !run.replies.some((r) => r.turnId === turn.id)) throw new ApiError('Reply to this line first', 409, 'conflict');
-      if (run.turnIndex >= turns.length - 1) {
-        run.completed = true;
-        run.completedOn = todayIso();
-        if (run.kind === 'full' && m.kind !== 'baseline') {
-          const right = turns.filter((t) => run.firstAttempts[t.id]?.feedback.fix === null).length / turns.length;
-          const current = state.levels[id] ?? 1;
-          if (right >= 0.75) state.levels[id] = Math.min(MAX_LEVEL, Math.max(current, run.level <= current ? run.level + 1 : run.level));
-          else state.levels[id] = current;
+      const turn = turns[Math.min(run.turnIndex, turns.length - 1)];
+      if (!turn || turn.id !== turnId) throw new ApiError('That line is no longer current', 409, 'conflict');
+      const latest = run.replies.find((r) => r.turnId === turnId);
+      if (latest?.outcome !== 'retry') throw new ApiError('Hints open after a reply that needs a small fix.', 409, 'conflict');
+      if (number > run.hintsUsed) {
+        if (number !== run.hintsUsed + 1 || number > hintsAllowed(run.responseLevel)) throw new ApiError('No more hints for this reply.', 409, 'conflict');
+        if (number === MAX_HINTS && !run.answerShown) {
+          run.answerShown = true;
+          run.responseLevel = clampLevel(run.responseLevel - 1);
         }
-        if (!state.certificateEarnedAt && stateOf(state).complete) state.certificateEarnedAt = new Date().toISOString();
-      } else run.turnIndex += 1;
-      save(state);
-      return wait(toRun(m, run));
+        run.hintsUsed = number;
+        save(state);
+      }
+      return wait({
+        number,
+        text: number >= MAX_HINTS ? run.lineAnswer : (run.lineHints[number - 1] ?? ''),
+        isAnswer: number >= MAX_HINTS,
+        hintsUsed: run.hintsUsed,
+        hintsAvailable: hintsAllowed(run.responseLevel),
+      });
     },
 
     async getSummary(id): Promise<Summary> {
@@ -666,12 +776,12 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       state.consented = true;
       if (baseline) {
         // A teacher a week into the programme did the first chat long ago.
-        state.runs[baseline.id] = [{ runNumber: 1, turnIndex: 0, completed: true, kind: 'full', level: 1, replies: [], firstAttempts: {} }];
+        state.runs[baseline.id] = [{ ...freshLine(), runNumber: 1, turnIndex: 0, completed: true, kind: 'full', level: 1, replies: [], firstAttempts: {} }];
       }
       const runsFor = (m: MockMoment, count: number, wrongFirst: string[], wrongLatest: string[]): StoredRun[] =>
         Array.from({ length: count }, (_, i) => {
           const wrong = i === count - 1 && count > 1 ? wrongLatest : wrongFirst;
-          const run: StoredRun = { runNumber: i + 1, turnIndex: 0, completed: true, kind: 'full', level: 1, replies: [], firstAttempts: {}, completedOn: isoDay(today()) };
+          const run: StoredRun = { ...freshLine(), runNumber: i + 1, turnIndex: 0, completed: true, kind: 'full', level: 1, replies: [], firstAttempts: {}, completedOn: isoDay(today()) };
           const turns = runTurns(m, run);
           run.turnIndex = turns.length - 1;
           run.replies = turns.map((t) => {

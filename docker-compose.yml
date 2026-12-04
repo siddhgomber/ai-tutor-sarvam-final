@@ -2,7 +2,7 @@
 # load balancer) in front for HTTPS — cookies are Secure in production.
 #
 #   docker compose up -d --build    # works with no .env at all: the app makes its own link key
-#   (optional) cp docker.env.example .env  # GEMINI_API_KEYS, POSTGRES_PASSWORD, HOST_API_KEY, ...
+#   (optional) cp docker.env.example .env  # OPENAI_API_KEYS, SARVAM_API_KEY, POSTGRES_PASSWORD, HOST_API_KEY, ...
 #   (Windows: scripts\docker-check.ps1 builds, starts and smoke-tests the stack)
 #   docker compose exec app python -m ai_tutor create-admin <username>
 #     (or set ADMIN_BOOTSTRAP_USERNAME / ADMIN_BOOTSTRAP_PASSWORD in .env for the first start)
@@ -34,11 +34,12 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+asyncpg://tutor:${POSTGRES_PASSWORD:-elsa-local-db}@db:5432/tutor
-      EVALUATOR: ${EVALUATOR:-gemini}
-      GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
-      GEMINI_BACKEND: ${GEMINI_BACKEND:-gemini}
-      GEMINI_EVAL_MODEL: ${GEMINI_EVAL_MODEL:-gemini-flash-latest,gemini-flash-lite-latest}
-      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-gemini-3.8-live}
+      EVALUATOR: ${EVALUATOR:-luna}
+      OPENAI_API_KEYS: ${OPENAI_API_KEYS:-}
+      OPENAI_EVAL_MODEL: ${OPENAI_EVAL_MODEL:-gpt-6-luna}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v4-flash}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SCHOOL_TIMEZONE: ${SCHOOL_TIMEZONE:-Asia/Kolkata}
       HOST_API_KEY: ${HOST_API_KEY:-}
@@ -49,7 +50,7 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       EMBED_ORIGINS: ${EMBED_ORIGINS:-}
     volumes:
-      - voice:/app/backend/data/voice   # Gemini voice cache: recorded once, kept across deploys
+      - voice:/app/backend/data/voice   # Bulbul sentence cache: each sentence paid for once, kept across deploys
     ports:
       - "8000:8000"
 

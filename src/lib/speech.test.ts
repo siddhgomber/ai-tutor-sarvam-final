@@ -7,7 +7,7 @@ const voice = vi.hoisted(() => ({
   bytes: vi.fn<(text: string) => Promise<ArrayBuffer>>(),
 }));
 vi.mock('./audio/voice', () => ({
-  geminiVoiceAvailable: () => voice.available,
+  serverVoiceAvailable: () => voice.available,
   loadVoice: voice.load,
   playBuffer: voice.play,
   loadVoiceBytes: voice.bytes,
@@ -36,7 +36,7 @@ afterEach(() => vi.unstubAllGlobals());
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('useSpeech', () => {
-  it('plays lines in Gemini’s voice and clears the speaking state when done', async () => {
+  it('plays lines in the server’s voice and clears the speaking state when done', async () => {
     const { useSpeech } = await import('./speech');
     let ended: () => void = () => undefined;
     voice.load.mockResolvedValue('buffer');
@@ -54,7 +54,7 @@ describe('useSpeech', () => {
     expect(useSpeech.getState().speakingId).toBeNull();
   });
 
-  it('falls back to the browser voice when Gemini’s voice can’t be loaded', async () => {
+  it('falls back to the browser voice when the server’s voice can’t be loaded', async () => {
     const { useSpeech } = await import('./speech');
     voice.load.mockRejectedValue(new Error('503'));
     useSpeech.getState().speak('Will she be okay?');

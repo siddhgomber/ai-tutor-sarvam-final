@@ -5,13 +5,15 @@ import { DEMO_GROUP_CODE, SNOWFLAKES, createMockApi } from './mockApi';
 
 const api = () => createMockApi({ storage: memoryStore(), latencyMs: 0, onboarded: true, today: () => new Date(2026, 10, 25) });
 
+const RIGHT = 'Thank you ma’am, I will check today itself.';
+
+/** Every line right first time; with `retryFirst`, one slip and a second try on line 1. */
 async function playThrough(a: ReturnType<typeof api>, id: string, retryFirst = false) {
   let run = await a.startRun(id);
   while (!run.completed) {
     const turnId = run.turnIds[run.turnIndex]!;
-    await a.submitReply(id, { turnId, audio: null, transcript: null });
-    if (retryFirst && run.turnIndex === 0) await a.submitReply(id, { turnId, audio: null, transcript: null });
-    run = await a.advance(id);
+    if (retryFirst && run.turnIndex === 0) await a.submitReply(id, { turnId, audio: null, transcript: 'Don’t worry, she settle quickly.' });
+    run = (await a.submitReply(id, { turnId, audio: null, transcript: RIGHT })).run!;
   }
 }
 
@@ -73,7 +75,7 @@ describe('lines fixed (mock)', () => {
     await a.submitReply('morning-greeting', { turnId, audio: null, transcript: 'Don’t worry, she settle quickly.' });
     const again = await a.submitReply('morning-greeting', { turnId, audio: null, transcript: 'Don’t worry, she will settle in quickly.' });
     expect(again.improved).toEqual(['will']);
-    run = await a.advance('morning-greeting');
+    run = again.run!;
     expect((await a.getProgress()).trends.linesFixed).toBe(1);
   });
 });

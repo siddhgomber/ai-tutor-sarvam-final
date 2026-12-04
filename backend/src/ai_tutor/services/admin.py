@@ -272,7 +272,7 @@ async def stats(db: AsyncSession, days: int = 30) -> Stats:
     fixes = (
         await db.execute(
             select(Reply.fix_wrong, Reply.fix_better, func.count().label("n"))
-            .where(Reply.fix_better.is_not(None))
+            .where(Reply.fix_better.is_not(None), Reply.attempt == 1)  # first tries: retries would repeat a slip
             .group_by(Reply.fix_wrong, Reply.fix_better)
             .order_by(func.count().desc())
             .limit(8)

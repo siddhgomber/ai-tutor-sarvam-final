@@ -4,7 +4,7 @@ ai-tutor create-admin <username>        (prompts for the password)
 ai-tutor reset-admin-password <username>
 ai-tutor seed-content [--file PATH]     (loads moments.json if the moments table is empty)
 ai-tutor serve [--host H] [--port P]
-ai-tutor audio-check [--save FILE.wav]  (realtime voice + listening against real Gemini Live)
+ai-tutor audio-check [--save FILE.wav]  (voice, listening and checking against the real Sarvam + GPT-6 Luna)
 ai-tutor make-link <uid> <name> [--centre C] [--base URL]   (a signed /in link, for testing)
 ai-tutor link-secret                    (prints the key Buddy's World signs links with)
 ai-tutor check-link "<link>"            (says whether a /in link is good, and if not, why)

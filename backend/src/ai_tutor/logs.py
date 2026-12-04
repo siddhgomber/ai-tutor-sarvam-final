@@ -10,7 +10,7 @@ import structlog
 
 def configure_logging(level: str = "INFO", json: bool = True) -> None:
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level.upper(), force=True)
-    for noisy in ("uvicorn.access", "httpx", "google_genai"):
+    for noisy in ("uvicorn.access", "httpx", "httpx2", "openai", "websockets"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     renderer: structlog.typing.Processor = (
         structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer(colors=False)

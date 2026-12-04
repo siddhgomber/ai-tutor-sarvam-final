@@ -23,14 +23,16 @@ services:
         generateValue: true
       - key: HOST_API_KEY # Buddy's World's key for GET /api/host/nudges
         generateValue: true
-      - key: GEMINI_API_KEYS # billed key(s), comma-separated
+      - key: OPENAI_API_KEYS # GPT-6 Luna key(s), comma-separated (secret: set in the dashboard)
+        sync: false
+      - key: SARVAM_API_KEY # Saaras v4 + Bulbul v4 Flash (secret: set in the dashboard)
         sync: false
       - key: ADMIN_BOOTSTRAP_USERNAME # first admin, created on the first start; then delete both
         sync: false
       - key: ADMIN_BOOTSTRAP_PASSWORD
         sync: false
       - key: EVALUATOR
-        value: gemini
+        value: luna
       - key: SCHOOL_TIMEZONE
         value: Asia/Kolkata
 

@@ -2,6 +2,7 @@ import * as z from 'zod/mini';
 import {
   CertificateSchema,
   GroupStatusSchema,
+  HintResultSchema,
   HomeSchema,
   MomentSchema,
   PreferencesSchema,
@@ -22,12 +23,12 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  *   GET  /api/tutor/moments/{id}                  → Moment
  *   GET  /api/tutor/moments/{id}/run              → Run (unfinished, else latest) | 204 (never practised)
  *   POST /api/tutor/moments/{id}/run              { restart } → Run
- *   POST /api/tutor/moments/{id}/replies          multipart: turn_id, audio?, transcript? → Reply
- *   POST /api/tutor/moments/{id}/advance          → Run
+ *   POST /api/tutor/moments/{id}/replies          multipart: turn_id, reply_id, audio → Reply (with the run after it)
+ *   POST /api/tutor/moments/{id}/hints            { turnId, number } → HintResult (after a reply with a slip)
  *   GET  /api/tutor/moments/{id}/summary          → Summary
  *   GET  /api/tutor/home · POST /onboarding · GET/PUT /preferences · DELETE /me/data
  *   GET/POST /api/tutor/stories · DELETE /stories/{id} · GET /api/tutor/certificate
- *   POST /api/tutor/voice                         { text } → audio/wav (Gemini's voice; see lib/audio/voice.ts)
+ *   POST /api/tutor/voice                         { text } → audio/wav (Sarvam Bulbul, English; see lib/audio/voice.ts)
  *   WS   /ws/practice/{id}                        realtime reply capture (see hooks/useLiveReply.ts)
  *
  * Access: the host app opens `/in?uid=..&name=..`; the backend sets the HttpOnly `ai_tutor_session`
@@ -52,7 +53,7 @@ const statusCode = (status: number): ApiError['code'] => {
 
 const VOICE_TIMEOUT_MS = 30_000;
 
-/** A line in Gemini's voice (WAV bytes). Only lines the app shows this learner are allowed. */
+/** A line in Bulbul's voice (WAV bytes). Only lines the app shows this learner are allowed. */
 export async function fetchVoice(text: string, baseUrl: string = import.meta.env.VITE_API_BASE_URL ?? ''): Promise<ArrayBuffer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), VOICE_TIMEOUT_MS);
@@ -155,11 +156,13 @@ export function createHttpApi(baseUrl = ''): TutorApi {
     submitReply: (id, input: SubmitReplyInput) => {
       const form = new FormData();
       form.set('turn_id', input.turnId);
+      if (input.replyId) form.set('reply_id', input.replyId);
       if (input.transcript) form.set('transcript', input.transcript);
       if (input.audio) form.set('audio', input.audio, `reply.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
       return request(`${momentPath(id)}/replies`, ReplySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },
-    advance: (id) => request(`${momentPath(id)}/advance`, RunSchema, { method: 'POST' }),
+    revealHint: (id, turnId, number) =>
+      request(`${momentPath(id)}/hints`, HintResultSchema, { method: 'POST', body: json({ turnId, number }) }),
     getSummary: (id) => request(`${momentPath(id)}/summary`, SummarySchema),
     getStories: () => request(`${root}/stories`, z.array(StorySchema)),
     tellStory: (input) => {

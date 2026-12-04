@@ -136,36 +136,26 @@ export function useStartRun(id: MomentId) {
   });
 }
 
-/** Put a checked reply into the cached run (upload path and realtime path alike). */
-export function useApplyReply(id: MomentId) {
+/**
+ * A checked reply (upload path and realtime path alike). Her practice day may have changed; the run
+ * itself is applied with `useApplyRun`: at once on a retry, after Continue when the line is done.
+ */
+export function useApplyReply() {
   const qc = useQueryClient();
   return useCallback(
     (reply: Reply) => {
       if (!reply.feedback.heard) return;
       void qc.invalidateQueries({ queryKey: queryKeys.home }); // practice day / streak
-      qc.setQueryData<Run | null>(queryKeys.run(id), (run) =>
-        run ? { ...run, replies: [...run.replies.filter((r) => r.turnId !== reply.turnId), reply] } : run,
-      );
     },
-    [id, qc],
+    [qc],
   );
 }
 
-export function useSubmitReply(id: MomentId) {
-  const api = useApi();
-  const applyReply = useApplyReply(id);
-  return useMutation({
-    mutationFn: (input: SubmitReplyInput) => api.submitReply(id, input),
-    onSuccess: applyReply,
-  });
-}
-
-export function useAdvance(id: MomentId) {
-  const api = useApi();
+/** Show the run as the server has it after a reply (the next line, or the finished run). */
+export function useApplyRun(id: MomentId) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.advance(id),
-    onSuccess: (run) => {
+  return useCallback(
+    (run: Run) => {
       qc.setQueryData<Run | null>(queryKeys.run(id), run);
       void qc.invalidateQueries({ queryKey: queryKeys.progress });
       void qc.invalidateQueries({ queryKey: queryKeys.home });
@@ -175,6 +165,24 @@ export function useAdvance(id: MomentId) {
         void qc.invalidateQueries({ queryKey: queryKeys.group }); // her week's snowflakes
       }
     },
+    [id, qc],
+  );
+}
+
+export function useSubmitReply(id: MomentId) {
+  const api = useApi();
+  const applyReply = useApplyReply();
+  return useMutation({
+    mutationFn: (input: SubmitReplyInput) => api.submitReply(id, input),
+    onSuccess: applyReply,
+  });
+}
+
+/** Reveal the next hint after a reply with a slip (text only). */
+export function useRevealHint(id: MomentId) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: ({ turnId, number }: { turnId: string; number: number }) => api.revealHint(id, turnId, number),
   });
 }
 

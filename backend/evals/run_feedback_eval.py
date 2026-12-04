@@ -1,9 +1,11 @@
 # ruff: noqa: T201  (a developer script: console output)
-"""Feedback-quality eval: runs every case in feedback_cases.json through the real coach.
+"""Feedback-quality eval: runs every case in feedback_cases.json through the real coach (GPT-6 Luna).
 
-    GEMINI_API_KEYS=... python -m evals.run_feedback_eval              # text path (fallback evaluator)
-    GEMINI_API_KEYS=... python -m evals.run_feedback_eval --live       # realtime path (voiced replies → Gemini Live)
-    ... --only future-will,plural  --model gemini-3.5-flash  --repeat 2
+    python -m evals.run_feedback_eval              # text path: each scripted reply → GPT-6 Luna
+    python -m evals.run_feedback_eval --live       # full path: Bulbul voices it → Saaras v4 hears it → GPT-6 Luna
+    ... --only future-will,plural  --model gpt-6-luna  --repeat 2
+
+Keys come from backend/.env (OPENAI_API_KEYS; SARVAM_API_KEY for --live). Use preview keys, not production.
 
 Prints one line per case (✓ / ✗ and why) and a score. Never prints keys. Transcripts here are
 scripted test sentences, not anyone's real speech.
@@ -23,7 +25,7 @@ from typing import Any
 
 from ai_tutor.config import Settings
 from ai_tutor.services.content import load_file
-from ai_tutor.services.evaluator import Evaluation, GeminiEvaluator, LineContext
+from ai_tutor.services.evaluator import Evaluation, LineContext, LunaEvaluator, english_only, phrase_key
 from ai_tutor.services.keys import KeyPool, parse_keys
 
 ROOT = Path(__file__).resolve().parent
@@ -121,6 +123,17 @@ def check(case: dict[str, Any], r: Evaluation) -> list[str]:
             bad.append(f"{key}={getattr(r, key)}")
     if "fillers_min" in e and (r.fillers or 0) < e["fillers_min"]:
         bad.append(f"fillers={r.fillers}")
+    # Hints: three when there is a slip, never the corrected words; spoken lines English only.
+    if fix:
+        if len(r.hints) != 3:
+            bad.append(f"hints={len(r.hints)}")
+        fixes = [phrase_key(s.better) for s in slips]
+        for i, hint in enumerate(r.hints, 1):
+            if any(f and f in phrase_key(hint) for f in fixes):
+                bad.append(f"hint {i} gives the answer: '{hint}'")
+    for line in (r.spoken, r.follow_up):
+        if line and not english_only(line):
+            bad.append(f"spoken line not English: '{line}'")
     if not r.positives:
         bad.append("no positive")
     for text in [*r.positives, r.tip or ""]:
@@ -131,87 +144,60 @@ def check(case: dict[str, Any], r: Evaluation) -> list[str]:
     return bad
 
 
-async def run_text(case: dict[str, Any], ctx: LineContext, ev: GeminiEvaluator) -> Evaluation:
-    return await ev.evaluate(ctx, audio=None, mime_type=None, transcript_hint=case["said"])
+async def run_text(case: dict[str, Any], ctx: LineContext, ev: LunaEvaluator) -> Evaluation:
+    return await ev.evaluate(ctx, case["said"])
 
 
-TTS_MODELS = ("gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts")
-
-
-async def voice_exactly(text: str, pool: KeyPool) -> bytes:
-    """Voice a test reply word for word, mistakes kept (a TTS model reads more literally than Live)."""
-    from google.genai import types
-
-    config = types.GenerateContentConfig(
-        response_modalities=["AUDIO"],
-        speech_config=types.SpeechConfig(
-            voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Aoede"))
-        ),
-    )
-    prompt = f"Read this aloud exactly as written, keeping every mistake, in a kind Indian English voice: {text}"
-    last: Exception | None = None
-    for cand in pool.candidates():
-        for model in TTS_MODELS:
-            try:
-                r = await pool.client(cand).aio.models.generate_content(model=model, contents=prompt, config=config)
-                data = r.candidates[0].content.parts[0].inline_data.data  # 24 kHz 16-bit mono PCM
-                if data:
-                    return data
-            except Exception as exc:  # noqa: BLE001 - next model
-                last = exc
-    # TTS quota used up: Gemini Live reads it instead (it sometimes tidies grammar — see "heard as").
-    from ai_tutor.services.voice import GeminiLiveSynthesizer, VoiceProfile
-
-    try:
-        synth = GeminiLiveSynthesizer(pool, Settings().gemini_live_model)
-        return await synth.synthesize(text, VoiceProfile("Aoede", "a kind Indian teacher who keeps every mistake"))
-    except Exception as exc:  # noqa: BLE001
-        last = exc
-    raise RuntimeError(f"could not voice the reply: {type(last).__name__ if last else 'empty'}")
-
-
-async def run_live(case: dict[str, Any], ctx: LineContext, settings: Settings, pool: KeyPool) -> Evaluation | None:
+async def run_live(case: dict[str, Any], ctx: LineContext, settings: Settings, ev: LunaEvaluator) -> Evaluation | None:
+    """Bulbul reads the reply aloud (mistakes kept), Saaras v4 hears it as the app would, Luna checks it."""
     from ai_tutor.services.audio import LISTEN_RATE, VOICE_RATE, resample
-    from ai_tutor.services.listen import GeminiLiveListener, reply_spec
+    from ai_tutor.services.listen import Heard, SaarasListener
+    from ai_tutor.services.voice import BulbulSynthesizer, VoiceProfile
 
-    pcm = await voice_exactly(case["said"], pool)
+    synth = BulbulSynthesizer(settings.sarvam_api_key, settings.sarvam_tts_model)
+    pcm = await synth.synthesize(case["said"], VoiceProfile(settings.coach_voice))
     mic = resample(pcm, VOICE_RATE, LISTEN_RATE)
     frame = LISTEN_RATE * 2 * 40 // 1000
-    listener = GeminiLiveListener(pool, settings.gemini_live_model)
-    async with listener.open(reply_spec(ctx)) as session:
+    listener = SaarasListener(settings.sarvam_api_key, settings.sarvam_stt_model, settings.sarvam_stt_mode)
+    heard = ""
+    async with listener.open() as session:
         for i in range(0, len(mic), frame):
             await session.send_audio(mic[i : i + frame])
             await asyncio.sleep(0.01)
         await session.finish()
         async for event in session.events():
-            if isinstance(event, Evaluation):
-                return event
-    return None
+            if isinstance(event, Heard):
+                heard = event.text
+                break
+    return await ev.evaluate(ctx, heard)
 
 
 async def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--live", action="store_true", help="voice each reply and stream it to Gemini Live")
+    ap.add_argument("--live", action="store_true", help="voice each reply with Bulbul and stream it to Saaras")
     ap.add_argument("--only", default="")
     ap.add_argument("--model", default="")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--concurrency", type=int, default=6)
     args = ap.parse_args()
     settings = Settings()
-    pool = KeyPool(parse_keys(settings.gemini_api_keys), settings.gemini_backend, settings.gemini_api_version)
+    pool = KeyPool(parse_keys(settings.openai_api_keys), settings.openai_timeout_seconds)
     if not len(pool):
-        print("Set GEMINI_API_KEYS (env or backend/.env)")
+        print("Set OPENAI_API_KEYS (env or backend/.env)")
+        return 1
+    if args.live and not settings.sarvam_api_key:
+        print("Set SARVAM_API_KEY (env or backend/.env) for --live")
         return 1
     cases = json.loads((ROOT / "feedback_cases.json").read_text())["cases"]
     if args.only:
         wanted = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in wanted]
     ctxs = contexts()
-    model = args.model or settings.gemini_eval_model
-    ev = GeminiEvaluator(pool, model)
+    model = args.model or settings.openai_eval_model
+    ev = LunaEvaluator(pool, model, moderation_model=settings.openai_moderation_model)
     sem = asyncio.Semaphore(2 if args.live else args.concurrency)
-    live = args.live
-    print(f"path={'live ' + settings.gemini_live_model if live else 'text ' + model} cases={len(cases)}x{args.repeat}")
+    path = f"live {settings.sarvam_stt_model} → {model}" if args.live else f"text {model}"
+    print(f"path={path} cases={len(cases)}x{args.repeat}")
 
     async def one(case: dict[str, Any]) -> tuple[str, list[str], Evaluation | None, float]:
         async with sem:
@@ -219,7 +205,7 @@ async def main() -> int:
             ctx = ctxs[(case["moment"], case["turn"])]
             try:
                 if args.live:
-                    r = await run_live(case, ctx, settings, pool)
+                    r = await run_live(case, ctx, settings, ev)
                 else:
                     r = await run_text(case, ctx, ev)
             except Exception as exc:  # noqa: BLE001

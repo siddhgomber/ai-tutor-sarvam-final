@@ -30,6 +30,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, UTCDateTime, utcnow
@@ -147,6 +148,15 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TS, default=utcnow, onupdate=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    # RESPONSELEVEL: internal, 0-10, starts at 5 for every run (it resets per lesson); never shown.
+    response_level: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    # The current line: hints revealed so far, and whether she has already needed the answer.
+    hints_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    answer_shown: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    redirects: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # replies not to the parent
+    # The latest result (any outcome), so a resent reply (same reply id) gets it back, never checked twice.
+    last_reply_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     learner: Mapped[Learner] = relationship(back_populates="runs")
     replies: Mapped[list[Reply]] = relationship(
@@ -158,7 +168,11 @@ class Reply(Base):
     """One heard attempt at a line. The first attempt per (run, turn) is what progress measures."""
 
     __tablename__ = "replies"
-    __table_args__ = (UniqueConstraint("run_id", "turn_id", "attempt"), Index("ix_replies_created", "created_at"))
+    __table_args__ = (
+        UniqueConstraint("run_id", "turn_id", "attempt"),
+        UniqueConstraint("run_id", "reply_id", name="uq_replies_run_reply_id"),
+        Index("ix_replies_created", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
@@ -181,6 +195,14 @@ class Reply(Base):
     # whole reply with every slip fixed. The main slip stays in fix_* (progress counts that).
     more_fixes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     corrected: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The app's id for this reply (a UUID): a resend returns the stored result instead of a second check.
+    reply_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)  # retry | next | moved_on
+    hints: Mapped[list[str] | None] = mapped_column(JSON, default=list)  # three hints for this try (retry)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)  # her reply, every slip fixed (hint 4)
+    spoken: Mapped[str | None] = mapped_column(Text, nullable=True)  # the coach's praise, said aloud
+    follow_up: Mapped[str | None] = mapped_column(Text, nullable=True)  # the parent's next line, said aloud
+    level: Mapped[int | None] = mapped_column(Integer, nullable=True)  # RESPONSELEVEL after this reply
 
     run: Mapped[Run] = relationship(back_populates="replies")
 

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -16,6 +19,7 @@ from ..models import Learner, Moment, Reply, Run, Turn
 from ..schemas import (
     Feedback,
     GrammarFix,
+    HintOut,
     ImprovedItem,
     LearnerOut,
     MomentProgress,
@@ -32,8 +36,57 @@ from ..schemas import (
 from . import programme as prog
 from . import snowflakes as sf
 from .content import published_moments
-from .evaluator import EvaluationUnavailable, Evaluator, LineContext
+from .evaluator import HINT_TEMPLATES, HISTORY_LINES, Evaluation, EvaluationUnavailable, Evaluator, LineContext
 from .improve import improved_words
+
+# ---- RESPONSELEVEL, retries and hints --------------------------------------------------------------
+#
+# RESPONSELEVEL is internal (0-10, never shown). It starts at 5 for every run of a lesson and changes
+# after every reply:
+#     +1  no slips on her first try at a line
+#      0  no slips after a retry
+#     -1  a reply with a slip
+#     -1  a reply that was not part of the conversation (redirected)
+#     -1  she needed the answer (revealed hint 4, or moved on after 3 tries); once per line
+# A reply with a slip doesn't move the conversation on: a text reprompt asks her to try again (nothing is
+# said aloud), and she may reveal (10 - RESPONSELEVEL) / 2 hints, rounded down, at most 4: 1 vague,
+# 2 a little more helpful, 3 more helpful but not the answer, 4 the answer. After three tries with a slip
+# the answer is shown and the parent says the next line.
+
+LEVEL_START = 5
+LEVEL_MIN, LEVEL_MAX = 0, 10
+LEVEL_PERFECT_FIRST_TRY = 1
+LEVEL_PERFECT_AFTER_RETRY = 0
+LEVEL_MISTAKE = -1
+LEVEL_OFF_TOPIC = -1
+LEVEL_NEEDED_ANSWER = -1
+MAX_TRIES = 3
+MAX_HINTS = 4
+
+# Fixed lines, shown as text only (never written by the model, never spoken). {name} is the parent.
+RETRY_TEXT = "Almost! Have another go at your reply to {name}."
+LAST_TRY_TEXT = "So close! One more try at your reply to {name}."
+MOVED_ON_TEXT = "Let's keep going. Here is one way to say it:"
+REDIRECT_TEXT = "Oops, let's stay in our conversation! Please reply to {name}, just as you would at school."
+
+
+def hints_allowed(level: int) -> int:
+    """How many hints she may reveal on the current line: (10 - RESPONSELEVEL) / 2, rounded down, at most 4."""
+    return max(0, min(MAX_HINTS, (10 - level) // 2))
+
+
+def clamp_level(level: int) -> int:
+    return max(LEVEL_MIN, min(LEVEL_MAX, level))
+
+
+def hint_text(r: Reply, number: int) -> str:
+    """Hint ``number`` (1-4) for her latest try at a line: 1-3 from the checker, 4 the answer."""
+    if number >= MAX_HINTS:
+        return r.answer or r.fix_better or ""
+    hints = r.hints or []
+    if number <= len(hints) and hints[number - 1]:
+        return hints[number - 1]
+    return HINT_TEMPLATES["other"][number - 1].format(original=r.fix_wrong or "your reply")
 
 
 @dataclass
@@ -77,9 +130,12 @@ def improved_since(before: Reply | None, after: Reply) -> list[str]:
     return improved_words(before.transcript, pairs, after.transcript)
 
 
-def reply_out(r: Reply, previous: Reply | None = None) -> ReplyOut:
-    fix = GrammarFix(wrong=r.fix_wrong or "", better=r.fix_better) if r.fix_better else None
-    return ReplyOut(
+def reply_out(r: Reply, previous: Reply | None = None, run: Run | None = None) -> ReplyOut:
+    """A stored reply as the app sees it. On a retry the slips stay hidden (the hints lead her to them);
+    with ``run`` (her current line) the hints she has revealed so far come back too, for a resume."""
+    retry = r.outcome == "retry"
+    fix = GrammarFix(wrong=r.fix_wrong or "", better=r.fix_better) if r.fix_better and not retry else None
+    out = ReplyOut(
         improved=improved_since(previous, r),
         id=r.id,
         turn_id=r.turn_id,
@@ -95,7 +151,21 @@ def reply_out(r: Reply, previous: Reply | None = None) -> ReplyOut:
             corrected=r.corrected if fix else None,
         ),
         typed=r.typed,
+        outcome=r.outcome or "next",  # replies saved before retries existed
+        mistakes_count=(1 + len(slips_of(r.more_fixes))) if r.fix_better else 0,
+        answer=r.answer if r.outcome == "moved_on" else None,
+        spoken=r.spoken or None if r.outcome == "next" else None,
+        follow_up=(r.follow_up or None) if r.outcome in ("next", "moved_on") else None,
     )
+    if r.outcome == "moved_on":
+        out.reprompt = MOVED_ON_TEXT
+    if retry:
+        out.tries_left = max(0, MAX_TRIES - r.attempt)
+        if run is not None:
+            out.hints_used = run.hints_used
+            out.hints_available = hints_allowed(run.response_level)
+            out.hints = [hint_text(r, n) for n in range(1, run.hints_used + 1)]
+    return out
 
 
 class Journey:
@@ -105,10 +175,12 @@ class Journey:
         learner: Learner,
         *,
         tz: str = "Asia/Kolkata",
+        ref_salt: str = "",
     ) -> None:
         self.db = db
         self.learner = learner
         self.tz = tz
+        self.ref_salt = ref_salt
         self._moments: list[Moment] | None = None
 
     # ---- loading ------------------------------------------------------------------------
@@ -179,12 +251,13 @@ class Journey:
     def to_run(m: Moment, run: Run) -> RunOut:
         view = RunView(run)
         turns = prog.run_turns(m, run)
+        turn_index = min(run.turn_index, len(turns) - 1)  # scripts can shrink in the console
+        current = turns[turn_index].id if not run.completed else None
         replies = [
-            reply_out(r, a[-2] if len(a := view.attempts(t.id)) > 1 else None)
+            reply_out(r, a[-2] if len(a := view.attempts(t.id)) > 1 else None, run if t.id == current else None)
             for t in turns
             if (r := view.latest(t.id))
         ]
-        turn_index = min(run.turn_index, len(turns) - 1)  # scripts can shrink in the console
         return RunOut(
             moment_id=m.id,
             run_number=run.run_number,
@@ -440,27 +513,89 @@ class Journey:
         return turns[min(run.turn_index, len(turns) - 1)]
 
     async def line_context(self, moment_id: str, turn_id: str) -> LineContext:
-        """The evaluator's view of the current line; 404/409 unless ``turn_id`` is the line now."""
+        """The checker's view of the current line; 404/409 unless ``turn_id`` is the line now."""
         self._require_consent()
         m = await self.moment(moment_id)
-        turn = self._current_turn(m, await self._open(m))
+        run = await self._open(m)
+        turn = self._current_turn(m, run)
         if turn.id != turn_id:
             raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current")
-        return self._context(m, turn)
+        return await self._context(m, run, turn)
+
+    def teacher_ref(self) -> str:
+        """A salted hash of the learner for OpenAI's safety_identifier (never her name or id)."""
+        return hashlib.sha256(f"{self.ref_salt}|ai-tutor|{self.learner.uid}".encode()).hexdigest()[:32]
 
     @staticmethod
-    def _context(m: Moment, turn: Turn) -> LineContext:
+    def asked(m: Moment, run: Run, turn: Turn) -> str:
+        """What the parent said for this line: her adaptive follow-up after the line before, else the script."""
+        turns = prog.run_turns(m, run)
+        i = next((k for k, t in enumerate(turns) if t.id == turn.id), 0)
+        if i == 0:
+            return turn.parent_line
+        before = RunView(run).latest(turns[i - 1].id)
+        return (before.follow_up if before and before.outcome in ("next", "moved_on") else None) or turn.parent_line
+
+    async def _past_mistakes(self, run: Run) -> tuple[str, ...]:
+        """Her most frequent slips from earlier practices (her words, for the checker to watch for)."""
+        rows = await self.db.scalars(
+            select(Reply.fix_wrong)
+            .join(Run, Reply.run_id == Run.id)
+            .where(Run.learner_id == self.learner.id, Run.id != run.id, Reply.fix_wrong.is_not(None))
+            .order_by(Reply.id.desc())
+            .limit(40)
+        )
+        counts = Counter(w.strip()[:60] for w in rows if w and w.strip())
+        return tuple(w for w, _ in counts.most_common(3))
+
+    async def _context(self, m: Moment, run: Run, turn: Turn) -> LineContext:
+        turns = prog.run_turns(m, run)
+        i = next((k for k, t in enumerate(turns) if t.id == turn.id), 0)
+        view = RunView(run)
+        history: list[tuple[str, str]] = []
+        for t in turns[:i]:
+            final = view.latest(t.id)
+            if final is not None:
+                history += [("parent", final.parent_line), ("teacher", final.transcript)]
+        spoken = [r.spoken for r in run.replies if r.spoken]
         model_reply = turn.hint_text if turn.hint_kind == "sentence" else " / ".join(turn.hint_options or [])
+        lesson = m.lesson or {}
         return LineContext(
             scene=m.scene,
             character_name=m.character_name,
             possessive=m.possessive,
-            parent_line=turn.parent_line,
+            parent_line=self.asked(m, run, turn),
             model_reply=model_reply or "",
             demo_reply=turn.demo_reply,
             known_fixes=turn.known_fixes,
             praise=turn.praise or "",
+            lesson_focus=str(lesson.get("tip") or lesson.get("title") or ""),
+            history=tuple(history[-HISTORY_LINES:]),
+            past_mistakes=await self._past_mistakes(run),
+            next_planned_line=turns[i + 1].parent_line if i + 1 < len(turns) else "",
+            last_turn=i + 1 >= len(turns),
+            last_spoken=spoken[-1] if spoken else "",
+            teacher_ref=self.teacher_ref(),
+            try_number=len(view.attempts(turn.id)) + 1,
+            adaptive=m.kind != "baseline",
         )
+
+    async def resent(self, moment_id: str, reply_id: str) -> ReplyOut | None:
+        """The saved result for ``reply_id``, if this reply was already received (no consent check needed:
+        it only returns her own saved result)."""
+        return await self._resent(await self.moment(moment_id), reply_id)
+
+    async def _resent(self, m: Moment, reply_id: str) -> ReplyOut | None:
+        """The saved result of a reply the app already sent (a retry after a dropped connection)."""
+        for run in reversed(await self.runs(m.id)):
+            if run.last_reply_id == reply_id and run.last_result:
+                return ReplyOut.model_validate(run.last_result)
+            row = next((r for r in run.replies if r.reply_id == reply_id), None)
+            if row is not None:
+                out = reply_out(row)
+                out.run = self.to_run(m, run)
+                return out
+        return None
 
     async def reply(
         self,
@@ -468,84 +603,144 @@ class Journey:
         evaluator: Evaluator,
         *,
         turn_id: str,
-        audio: bytes | None,
-        mime: str | None,
         transcript: str | None,
-        typed: bool = False,
+        audio: bool = False,
+        reply_id: str | None = None,
     ) -> ReplyOut:
+        """Check one reply to the current line and apply what it leads to (retry, next, moved on…).
+        The result is saved with the run before it is returned, so a reload or a lost connection never
+        loses progress, and a resent ``reply_id`` returns that saved result without a second check."""
         self._require_consent()
         m = await self.moment(moment_id)
+        if reply_id and (saved := await self._resent(m, reply_id)) is not None:
+            return saved
         run = await self._open(m)
         turn = self._current_turn(m, run)
         if turn.id != turn_id:
             raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current")
-        ctx = self._context(m, turn)
+        view = RunView(run)
+        attempt = len(view.attempts(turn.id)) + 1
+        if attempt > MAX_TRIES:  # can't happen: the third try always moves on
+            raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current")
+        ctx = await self._context(m, run, turn)
         started = time.perf_counter()
         try:
-            result = await evaluator.evaluate(
-                ctx, audio=None if typed else audio, mime_type=mime, transcript_hint=transcript
-            )
+            result = await evaluator.evaluate(ctx, transcript or "", audio=audio)
         except EvaluationUnavailable:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t check that reply. Please try again.") from None
-        attempt = len(RunView(run).attempts(turn.id)) + 1
-        previous = RunView(run).latest(turn.id)
-        tip = result.tip if result.fix else None
-        category = (result.category or "grammar") if result.fix else None
-        out = ReplyOut(
+        latency = int((time.perf_counter() - started) * 1000)
+        if not result.heard:
+            return ReplyOut(
+                id=None,
+                turn_id=turn.id,
+                transcript=result.transcript,
+                attempt=attempt,
+                feedback=Feedback(heard=False, positives=[], fix=None),
+                outcome="not_heard",
+            )
+        if result.status != "on_topic":
+            out = await self._redirect(m, run, turn, result, attempt)
+        else:
+            out = await self._on_topic(m, run, turn, result, ctx, attempt, evaluator.name, latency, reply_id)
+        run.last_reply_id = reply_id
+        run.last_result = out.model_dump(mode="json")
+        run.updated_at = utcnow()
+        try:
+            await self.db.flush()
+        except IntegrityError:  # another tab saved this try first
+            raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current") from None
+        if m.kind != "baseline":
+            await prog.mark_practised(self.db, self.learner, self.today())
+        # Her audio was only sent to Saaras to be transcribed; it is never stored — just the transcript.
+        return out
+
+    async def _redirect(self, m: Moment, run: Run, turn: Turn, result: Evaluation, attempt: int) -> ReplyOut:
+        """Not a reply to the parent: a fixed text asks her to reply to the parent; the line stays."""
+        run.response_level = clamp_level(run.response_level + LEVEL_OFF_TOPIC)
+        run.redirects += 1
+        await self.db.flush()
+        return ReplyOut(
             id=None,
             turn_id=turn.id,
-            transcript=result.transcript,
+            transcript=result.transcript[:2000],
             attempt=attempt,
-            feedback=Feedback(
-                heard=result.heard,
-                positives=result.positives,
-                fix=result.fix,
-                tip=tip,
-                category=category,
-                more_fixes=result.more_fixes if result.fix else [],
-                corrected=result.corrected if result.fix else None,
-                natural=(result.natural or None) if result.fix and not result.more_fixes else None,
-            ),
-            typed=typed,
+            feedback=Feedback(heard=True, positives=[], fix=None),
+            outcome="redirect",
+            reprompt=REDIRECT_TEXT.format(name=m.character_name),
+            run=self.to_run(m, run),
         )
-        if not result.heard:
-            return out
+
+    async def _on_topic(
+        self,
+        m: Moment,
+        run: Run,
+        turn: Turn,
+        result: Evaluation,
+        ctx: LineContext,
+        attempt: int,
+        evaluator_name: str,
+        latency: int,
+        reply_id: str | None,
+    ) -> ReplyOut:
+        previous = RunView(run).latest(turn.id)
+        baseline = m.kind == "baseline"
+        if baseline:  # the first chat is never marked: it always moves on
+            outcome = "next"
+        elif result.has_mistakes:
+            run.response_level = clamp_level(run.response_level + LEVEL_MISTAKE)
+            outcome = "retry" if attempt < MAX_TRIES else "moved_on"
+            if outcome == "moved_on" and not run.answer_shown:
+                run.response_level = clamp_level(run.response_level + LEVEL_NEEDED_ANSWER)
+                run.answer_shown = True
+        else:
+            delta = LEVEL_PERFECT_FIRST_TRY if attempt == 1 else LEVEL_PERFECT_AFTER_RETRY
+            run.response_level = clamp_level(run.response_level + delta)
+            outcome = "next"
+        fix = result.fix
         row = Reply(
             run_id=run.id,
             turn_id=turn.id,
-            parent_line=turn.parent_line,
+            parent_line=ctx.parent_line,
             attempt=attempt,
             transcript=result.transcript[:2000],
             positives=result.positives,
-            fix_wrong=result.fix.wrong if result.fix else None,
-            fix_better=result.fix.better if result.fix else None,
-            tip=tip,
-            category=category,
-            more_fixes=[m.model_dump() for m in result.more_fixes] if result.fix else [],
-            corrected=result.corrected if result.fix else None,
-            fillers=None if typed else result.fillers,
+            fix_wrong=fix.wrong if fix else None,
+            fix_better=fix.better if fix else None,
+            tip=result.tip if fix else None,
+            category=(result.category or "grammar") if fix else None,
+            more_fixes=[x.model_dump() for x in result.more_fixes] if fix else [],
+            corrected=result.corrected if fix else None,
+            fillers=result.fillers,
             signals=result.signals(),
-            typed=typed,
-            evaluator=evaluator.name,
-            latency_ms=int((time.perf_counter() - started) * 1000),
+            typed=False,
+            evaluator=evaluator_name[:20],
+            latency_ms=latency,
+            reply_id=reply_id,
+            outcome=outcome,
+            hints=result.hints if fix else [],
+            answer=(result.answer or result.corrected or fix.better) if fix else None,
+            spoken=result.spoken or None if outcome == "next" else None,
+            follow_up=result.follow_up or None,
+            level=run.response_level,
         )
         run.replies.append(row)
-        run.updated_at = utcnow()
         await self.db.flush()
-        out.id = row.id
-        out.improved = improved_since(previous, row)
-        if m.kind != "baseline":
-            await prog.mark_practised(self.db, self.learner, self.today())
-        # Her audio was only sent to Gemini to be checked; it is never stored — just the transcript.
+        if outcome == "retry":
+            out = reply_out(row, previous, run)
+            out.reprompt = (LAST_TRY_TEXT if attempt == MAX_TRIES - 1 else RETRY_TEXT).format(name=m.character_name)
+            out.mistakes_count = 1 + len(result.more_fixes)
+        else:
+            await self._advance(m, run)
+            out = reply_out(row, previous)
+            out.mistakes_count = (1 + len(result.more_fixes)) if fix else 0
+        out.run = self.to_run(m, run)
         return out
 
-    async def advance(self, moment_id: str) -> RunOut:
-        m = await self.moment(moment_id)
-        run = await self._open(m)
+    async def _advance(self, m: Moment, run: Run) -> None:
+        """This line is done: on to the next one, or the run is complete after the last."""
         turns = prog.run_turns(m, run)
         idx = min(run.turn_index, len(turns) - 1)
-        if RunView(run).latest(turns[idx].id) is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Reply to this line first")
+        run.hints_used, run.answer_shown = 0, False
         if idx >= len(turns) - 1:
             run.turn_index, run.completed, run.completed_at = idx, True, utcnow()
             await self.db.flush()
@@ -555,7 +750,36 @@ class Journey:
         else:
             run.turn_index = idx + 1
         await self.db.flush()
-        return self.to_run(m, run)
+
+    async def hint(self, moment_id: str, turn_id: str, number: int) -> HintOut:
+        """She tapped "Hint": reveal hint ``number`` (the next one, 1-4). Only after a reply with a slip on
+        the current line, and only up to hints_allowed(RESPONSELEVEL). Asking again for a hint already shown
+        returns it again (a resent tap uses up nothing). Hint 4 is the answer."""
+        self._require_consent()
+        m = await self.moment(moment_id)
+        run = await self._open(m)
+        turn = self._current_turn(m, run)
+        if turn.id != turn_id:
+            raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current")
+        latest = RunView(run).latest(turn.id)
+        if latest is None or latest.outcome != "retry":
+            raise HTTPException(status.HTTP_409_CONFLICT, "Hints open after a reply that needs a small fix.")
+        if number > run.hints_used:
+            if number != run.hints_used + 1 or number > hints_allowed(run.response_level):
+                raise HTTPException(status.HTTP_409_CONFLICT, "No more hints for this reply.")
+            if number == MAX_HINTS and not run.answer_shown:
+                run.answer_shown = True
+                run.response_level = clamp_level(run.response_level + LEVEL_NEEDED_ANSWER)
+            run.hints_used = number
+            run.updated_at = utcnow()
+            await self.db.flush()
+        return HintOut(
+            number=number,
+            text=hint_text(latest, number),
+            is_answer=number == MAX_HINTS,
+            hints_used=run.hints_used,
+            hints_available=hints_allowed(run.response_level),
+        )
 
     async def _check_certificate(self) -> None:
         if self.learner.certificate_earned_at is None and (await self.state()).complete:

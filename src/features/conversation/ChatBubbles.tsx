@@ -390,7 +390,7 @@ export const UserBubble = memo(function UserBubble({
   );
 });
 
-/** While she speaks: Gemini's live transcript of her words, growing as she talks, with a cursor. */
+/** While she speaks: Saaras' live transcript of her words, growing as she talks, with a cursor. */
 export function LiveBubble({ text, active }: { text: string; active: boolean }) {
   return (
     <li className="flex flex-col items-end pl-[51px]">
@@ -447,9 +447,10 @@ function correctedReply(transcript: string, fix: GrammarFix, corrected?: string 
 }
 
 /**
- * The verdict on the reply she just gave, under her words: a grammar fix (what she did well, then
- * "Try" with her whole reply put right — the new words green — a tip, an optional more natural way
- * to say it, Say it again / Listen) or "Well said!".
+ * The verdict on a finished line, under her words: a grammar fix (what she did well, then "Try" with
+ * her whole reply put right — the new words green — a tip, an optional more natural way to say it,
+ * Listen) or "Well said!". `onRetry` adds "Say it again" (the lesson moves on by itself, so the
+ * conversation screen leaves it out).
  */
 export const CorrectionCard = memo(function CorrectionCard({
   reply,
@@ -457,7 +458,7 @@ export const CorrectionCard = memo(function CorrectionCard({
   onListen,
 }: {
   reply: Reply;
-  onRetry: () => void;
+  onRetry?: () => void;
   /** Plays the better sentence (defaults to the speaker store). */
   onListen?: () => void;
 }) {
@@ -496,9 +497,11 @@ export const CorrectionCard = memo(function CorrectionCard({
             </p>
           ))}
         </div>
-        <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="mt-[14px] h-[44px] w-[150px] px-0">
-          {t.conversation.sayItAgain}
-        </OutlinePill>
+        {onRetry && (
+          <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="mt-[14px] h-[44px] w-[150px] px-0">
+            {t.conversation.sayItAgain}
+          </OutlinePill>
+        )}
       </section>
     );
   }
@@ -573,16 +576,18 @@ export const CorrectionCard = memo(function CorrectionCard({
         </>
       )}
       <div className={cn('flex flex-wrap items-center gap-[8px]', natural || many ? 'mt-[10.7px]' : 'mt-[16px]')}>
-        <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="w-[140.7px] px-0">
-          {t.conversation.sayItAgain}
-        </OutlinePill>
+        {onRetry && (
+          <OutlinePill onClick={onRetry} icon={<RetryIcon size={17} strokeWidth={2.6} />} className="w-[140.7px] px-0">
+            {t.conversation.sayItAgain}
+          </OutlinePill>
+        )}
         {!many && <ListenPill text={full || fix.better} speechId={`fix:${reply.turnId}:${reply.attempt}`} onListen={onListen} />}
       </div>
     </section>
   );
 });
 
-/** "Listen" as a labelled pill (the speaker store plays Gemini's voice, else the browser's). */
+/** "Listen" as a labelled pill (the speaker store plays Bulbul's voice, else the browser's). */
 export function ListenPill({ text, speechId, onListen }: { text: string; speechId: string; onListen?: () => void }) {
   const speak = useSpeech((s) => s.speak);
   return (

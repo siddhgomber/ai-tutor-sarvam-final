@@ -18,7 +18,8 @@ Set-Content -Path $log -Value "ELSA docker check  $(Get-Date -Format s)" -Encodi
 function Say([string]$msg) { Write-Host $msg; Add-Content -Path $log -Value $msg -Encoding UTF8 }
 function Redact([string]$text) {
   $text = $text -replace 'AQ\.[A-Za-z0-9_\-]{10,}', 'AQ.***' -replace 'AIza[0-9A-Za-z_\-]{20,}', 'AIza***'
-  return ($text -replace '(POSTGRES_PASSWORD|GEMINI_API_KEYS|HOST_API_KEY|ENTRY_LINK_SECRET|ADMIN_BOOTSTRAP_PASSWORD)=\S+', '$1=***')
+  $text = $text -replace 'sk-[A-Za-z0-9_\-]{10,}', 'sk-***'
+  return ($text -replace '(POSTGRES_PASSWORD|OPENAI_API_KEYS|SARVAM_API_KEY|HOST_API_KEY|ENTRY_LINK_SECRET|ADMIN_BOOTSTRAP_PASSWORD)=\S+', '$1=***')
 }
 function Run([string]$title, [string]$cmd) {
   Say ""; Say "== $title =="; Say "> $cmd"
@@ -39,22 +40,27 @@ if ((Run 'docker version' 'docker version --format "client {{.Client.Version}} /
 # 2. Settings for the stack (.env next to docker-compose.yml). Created once; never overwritten.
 $envFile = Join-Path $root '.env'
 if (-not (Test-Path $envFile)) {
-  $key = ''
   $backendEnv = Join-Path $root 'backend\.env'
-  if (Test-Path $backendEnv) {
-    $line = Select-String -Path $backendEnv -Pattern '^\s*GEMINI_API_KEYS\s*=' | Select-Object -First 1
-    if ($line) { $key = ($line.Line -split '=', 2)[1].Trim() -replace '\s+#.*$', '' }
+  function FromBackendEnv([string]$name) {
+    if (-not (Test-Path $backendEnv)) { return '' }
+    $line = Select-String -Path $backendEnv -Pattern "^\s*$name\s*=" | Select-Object -First 1
+    if ($line) { return ($line.Line -split '=', 2)[1].Trim() -replace '\s+#.*$', '' }
+    return ''
   }
-  $evaluator = if ($key) { 'gemini' } else { 'rules' }
+  $openai = FromBackendEnv 'OPENAI_API_KEYS'
+  $sarvam = FromBackendEnv 'SARVAM_API_KEY'
+  $key = $openai -and $sarvam
+  $evaluator = if ($key) { 'luna' } else { 'rules' }
   @(
     "POSTGRES_PASSWORD=$(NewSecret 28)",
-    "GEMINI_API_KEYS=$key",
+    "OPENAI_API_KEYS=$openai",
+    "SARVAM_API_KEY=$sarvam",
     "EVALUATOR=$evaluator",
     "HOST_API_KEY=$(NewSecret 40)",
     'COOKIE_SECURE=true',
     'SCHOOL_TIMEZONE=Asia/Kolkata'
   ) | Set-Content -Path $envFile -Encoding ASCII
-  Say ""; Say "Created .env (evaluator: $evaluator; Gemini key copied from backend\.env: $([bool]$key))"
+  Say ""; Say "Created .env (evaluator: $evaluator; OpenAI + Sarvam keys copied from backend\.env: $([bool]$key))"
 } else {
   Say ""; Say 'Using the existing .env'
 }

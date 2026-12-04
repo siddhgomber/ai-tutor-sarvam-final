@@ -8,9 +8,9 @@ import { ReplySchema, StorySchema, type MomentId, type Reply, type Story } from 
 import type { RecorderStatus } from './useRecorder';
 
 /**
- * Realtime reply capture, as in the Live tutor: the microphone is downsampled to PCM16 16 kHz by an
- * AudioWorklet and streamed over a WebSocket *while the teacher speaks*. The backend relays it to
- * Gemini Live, so when they tap Stop the feedback is back in about a second — nothing to upload.
+ * Realtime reply capture: the microphone is downsampled to PCM16 16 kHz by an AudioWorklet and
+ * streamed over a WebSocket *while the teacher speaks*. The backend relays it to Sarvam Saaras for
+ * live captions, so when they tap Stop the transcript is ready and GPT-6 Luna checks it — nothing to upload.
  *
  * Protocol: backend/src/ai_tutor/api/practice_ws.py. The socket carries the HttpOnly session cookie
  * (same origin), never the uid.
@@ -61,7 +61,8 @@ interface CaptureOptions {
 /** A reply to the current line over /ws/practice/{moment}. */
 export function useLiveReply(momentId: MomentId, options: CaptureOptions = {}) {
   const capture = useLiveCapture<Reply>(`/ws/practice/${encodeURIComponent(momentId)}`, 'reply', ReplySchema, options);
-  return { ...capture, start: (turnId: string) => capture.start({ turnId }) };
+  /** `replyId`: one id per recording, so a resend is never checked or counted twice. */
+  return { ...capture, start: (turnId: string, replyId?: string) => capture.start(replyId ? { turnId, replyId } : { turnId }) };
 }
 
 /** "Tell me what happened" over /ws/story (up to two minutes). */

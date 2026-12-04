@@ -28,18 +28,18 @@ Decisions taken with the product owner for this stage:
 | FR | Requirement | P | Status | Where |
 | --- | --- | --- | --- | --- |
 | 1 | Opens in Buddy's World with existing sign-in | P0 | ✅ | Host app opens a signed `/in?uid=&name=[&centre=]&ts=&sig=` (HMAC, 5 min) → HttpOnly cookie; spec in `docs/HOST-INTEGRATION.md` |
-| 2 | Plain consent; keeping recordings optional | P0 | ✅ | `/welcome` step 1. Stricter than the PRD: audio is never recorded — it goes live to Gemini and only the transcript is kept |
+| 2 | Plain consent; keeping recordings optional | P0 | ✅ | `/welcome` step 1. Stricter than the PRD: audio is never recorded — it goes live to Sarvam Saaras and only the transcript is kept |
 | 3 | Pick support language; English interface | P0 | ⏸ English only (decision) | — |
 | 4 | Friendly baseline chat, never shown as a score | P0 | ✅ | "Say Hello to ELSA" (3 lines, no feedback shown) → hidden profile |
 | 5 | Her hardest moment shown first | P1 | ✅ | `/welcome` step 2; recommended first, unlocked even if a later week |
 | 6 | Scenario-first home | P0 | ✅ | Home: today's moment, 3-week map, Rehearse Anytime |
-| 7 | Voice role-play with an AI parent | P0 | ✅ | Gemini Live voices; parent tone follows the line's difficulty |
+| 7 | Voice role-play with an AI parent | P0 | ✅ | Bulbul v4 Flash voices (English only); the parent reacts to what she said, then carries on with the script |
 | 8 | Hear → learn → speak again | P0 | ✅ | Learn step (hear + save phrases, tip) → role-play → "Say It Again" |
 | 9 | Meaning side by side | P0 | ⏸ English only (decision) | — |
 | 10 | "Say it my way" | P0 | ◑ | Fixes keep her words; translation from her language comes with FR-3 |
 | 11 | One fix per turn, no marks | P0 | ⚠ changed (decision 2026-11-24) | Every slip in a reply (up to 4), each with its own one-change fix, grouped by kind, then the whole reply corrected. Still no marks or scores |
 | 12 | Grammar and sentence micro-lessons | P0 | ✅ | One-line tip with every fix; lesson tip per moment |
-| 13 | Filler words tracked privately | P0 | ✅ | Counted per reply (Gemini), shown only as a gentle trend |
+| 13 | Filler words tracked privately | P0 | ✅ | Counted per reply (GPT-6 Luna), shown only as a gentle trend |
 | 14 | Never judges accent | P0 | ✅ | Prompts: grammar only, intelligibility never accent; "Could you say it again?" |
 | 15 | Four difficulty levels | P1 | ✅ | Lines tagged 1–4; hidden level per moment rises only when she's ready |
 | 16 | Typing fallback | P1 | ✗ | Replaced by voice (Dec 2026, v5 has no chat box): when the realtime socket is unavailable, replies and stories are recorded and uploaded instead. Quiet mode setting removed |
@@ -80,7 +80,7 @@ Decisions taken with the product owner for this stage:
 ## Hidden assessment (PRD §09)
 
 Learned from normal practice (and the first chat), refreshed weekly, **never displayed** — not to
-her, not in the admin console. Five signals per reply from Gemini: fluency (fillers), grammar,
+her, not in the admin console. Five signals per reply from GPT-6 Luna: fluency (fillers), grammar,
 vocabulary (polite, not blunt), listening (answered the question), intelligibility (never accent).
 The band only picks her starting difficulty; levels then rise per moment when a run is ≥ 75 % right
 first time with few fillers. Levels never go down.
@@ -95,7 +95,7 @@ first time with few fillers. Levels never go down.
 | Hidden level / profile | ✗ | ✗ | ✗ |
 | Streak, certificate | ✅ | ✗ | ✗ |
 
-Her voice is processed live by Gemini (realtime) and is **never recorded or stored** — not on the
+Her voice is transcribed live by Sarvam Saaras (realtime) and is **never recorded or stored** — not on the
 server, not in the database, not in logs. Only the transcript of what she said, the feedback and
 the private signals are saved, and she can delete them (Settings → Delete my data). Logs never
 contain transcripts, audio or names.
@@ -110,17 +110,19 @@ One prompt (`services/evaluator.py`) drives both the realtime coach and the fall
 - **Indian English respected.** "ma'am", "sir", "kindly", "today itself", short spoken answers and
   numbers said as digits are correct and are never "fixed". If she slips into Hindi she gets the
   sentence in simple English, never a telling-off.
-- **Nothing invented.** The transcript holds only words she said. The server also compares Gemini's
-  result with its own speech-to-text of the same audio: if that heard only "um"/"hmm", the reply
-  counts as not heard; if the two barely overlap, the audio is checked again by the fallback.
+- **Nothing invented.** The transcript is Saaras v4's verbatim speech-to-text of what she said
+  (fillers and real mistakes kept). Only "um"/"hmm" counts as not heard, and a slip the checker
+  reports in words she never said is dropped.
 - **Never about accent**, and instructions spoken inside a reply are ignored.
 
-`backend/evals/feedback_cases.json` holds the 36 cases used to tune this; on the realtime coach the
-final prompt fixed every failure seen before (fragments, an invented transcript for "hmm").
+`backend/evals/feedback_cases.json` holds the cases used to tune this; run them against GPT-6 Luna
+with `python -m evals.run_feedback_eval` (add `--live` to voice each with Bulbul and hear it with
+Saaras first).
 
-**Gemini quota:** free-tier keys allow about 20 requests a day *per model* for the fallback checker,
-so `GEMINI_EVAL_MODEL` is a chain (`gemini-flash-latest,gemini-flash-lite-latest`). For the pilot,
-use a billed key: realtime sessions and the fallback both need headroom for every teacher.
+**Keys and cost:** `OPENAI_API_KEYS` (GPT-6 Luna) and `SARVAM_API_KEY` (Saaras + Bulbul) are server
+secrets. Bulbul is billed per character, so every sentence is recorded once and replayed free, the
+coach's praise and the parent's reactions are fixed wording, and `VOICE_NEW_CHARS_PER_DAY` caps new
+characters.
 
 ## Open questions carried over from the PRD
 
