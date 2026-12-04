@@ -147,7 +147,7 @@ class Bridge:
         self.pcm = bytearray()
         self.max_bytes = int(getattr(st.settings, self.max_seconds_attr)) * LISTEN_RATE * 2
         self.caption = ""
-        self.heard: str | None = None  # Saaras' final transcript, when the stream finished in time
+        self.heard: str | None = None  # Saaras' final transcript, when the stream answered the flush in time
         self.queue: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.live_done = asyncio.Event()
         self._send_lock = asyncio.Lock()
@@ -250,7 +250,10 @@ class Bridge:
                 try:
                     async for event in session.events():
                         if isinstance(event, Heard):
-                            self.heard = event.text
+                            if event.complete:
+                                self.heard = event.text
+                            else:
+                                log.info("listen_incomplete")  # the recording is transcribed again
                             break
                         self.caption = event
                         await self.send({"type": "caption", "text": self.caption.strip()})
@@ -269,11 +272,12 @@ class Bridge:
     async def transcript(self) -> str:
         """Her words: the stream's final transcript, else the recording sent to Saaras' REST endpoint.
         In offline mode (no Saaras at all) there is none, and the rules checker uses its demo reply."""
-        if self.heard:
+        if self.heard is not None:
             return self.heard
         transcriber = self.st.transcriber
         if transcriber is None or not self.pcm:
-            return self.caption.strip()
+            # Offline demo only (rules checker): there is no speech recognition to trust or replace.
+            return self.caption.strip() if self.st.evaluator.name == "rules" else ""
         try:
             return await transcriber.transcribe_pcm(bytes(self.pcm))
         except SpeechUnavailable:
@@ -283,6 +287,7 @@ class Bridge:
 class ReplyBridge(Bridge):
     turn_id = ""
     reply_id: str | None = None
+    saved: dict[str, Any] | None = None  # the result of a reply already received (a resend)
 
     async def prepare(self, start: dict[str, Any]) -> None:
         turn_id = start.get("turnId")
@@ -293,30 +298,33 @@ class ReplyBridge(Bridge):
             raise ClientError("bad_request", "Please try again.")
         self.turn_id, self.reply_id = turn_id, reply_id
         async with self.st.db.sessionmaker() as db:
+            journey = self._journey(db, await self.learner(db))
             try:
-                await self._journey(db, await self.learner(db)).line_context(self.moment_id, turn_id)
+                await journey.line_context(self.moment_id, turn_id)
             except HTTPException as exc:
-                if not (reply_id and exc.status_code == status.HTTP_409_CONFLICT):
+                # The line moved on: fine only for a resend of a reply already received. Then nothing is
+                # streamed to Saaras (it would only be paid for); the saved result is returned on Stop.
+                saved = await journey.resent(self.moment_id, reply_id) if reply_id else None
+                if saved is None or exc.status_code != status.HTTP_409_CONFLICT:
                     raise client_error(exc) from None
-                # The line moved on: this may be a resend of a reply already received (checked at the end).
+                self.saved = saved.model_dump(mode="json", by_alias=True)
+                self.listener = None
 
     def _journey(self, db: Any, learner: Learner) -> Journey:
         return Journey(db, learner, tz=self.st.settings.school_timezone, ref_salt=self.st.link_secret)
 
     async def finish(self) -> dict[str, Any]:
         assert self.moment_id is not None
+        if self.saved is not None:
+            return self.saved
         async with self.st.db.sessionmaker() as db:
             journey = self._journey(db, await self.learner(db))
             try:
-                saved = await journey.resent(self.moment_id, self.reply_id) if self.reply_id else None
-                if saved is not None:
-                    return saved.model_dump(mode="json", by_alias=True)
-                words = await self.transcript()
                 out = await journey.reply(
                     self.moment_id,
                     self.st.evaluator,
                     turn_id=self.turn_id,
-                    transcript=words,
+                    hear=self.transcript,  # only once the line and the reply id have been checked
                     audio=bool(self.pcm),
                     reply_id=self.reply_id,
                 )
@@ -340,12 +348,13 @@ class StoryBridge(Bridge):
     async def finish(self) -> dict[str, Any]:
         words = await self.transcript()
         coach = self.st.story_coach
-        try:
-            result = await coach.coach(words, audio=bool(self.pcm))
-        except EvaluationUnavailable:
-            raise ClientError("unavailable", "Couldn’t listen to that just now. Please try again.") from None
         async with self.st.db.sessionmaker() as db:
             learner = await self.learner(db)
+            ref = Journey(db, learner, ref_salt=self.st.link_secret).teacher_ref()
+            try:
+                result = await coach.coach(words, audio=bool(self.pcm), teacher_ref=ref)
+            except EvaluationUnavailable:
+                raise ClientError("unavailable", "Couldn’t listen to that just now. Please try again.") from None
             out = await save_story(
                 db, learner, result, typed=False, evaluator=coach.name, tz=self.st.settings.school_timezone
             )

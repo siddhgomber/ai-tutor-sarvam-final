@@ -36,9 +36,12 @@ REST_PIECE_SECONDS = 25  # the REST endpoint takes under 30 s per request
 
 @dataclass(frozen=True)
 class Heard:
-    """The finished transcript of one reply (the last event of a listening session)."""
+    """The last event of a listening session: what Saaras heard. ``complete`` is False when the stream
+    ended without answering the flush (dropped, or too slow): the text may be cut short, so the whole
+    recording is transcribed again instead."""
 
     text: str
+    complete: bool = True
 
 
 ListenEvent = str | Heard  # running caption, then the final transcript
@@ -83,7 +86,7 @@ class SpeechUnavailable(RuntimeError):
 
 _STOPPED = object()  # queued by finish(): from now on, wait only briefly
 _CLOSED = object()  # queued when Saaras closes the stream
-SETTLE = 0.4  # after Stop, once words have come back, wait this much longer for any more
+SETTLE = 0.8  # after Stop, once words have come back, wait this much longer for any more
 
 
 class _SaarasSession:
@@ -140,6 +143,7 @@ class _SaarasSession:
     async def events(self) -> AsyncIterator[ListenEvent]:
         loop = asyncio.get_running_loop()
         deadline: float | None = None  # set once she has tapped Stop
+        answered = False  # a transcript arrived after the flush
         while True:
             wait = None if deadline is None else max(0.0, deadline - loop.time())
             try:
@@ -167,8 +171,9 @@ class _SaarasSession:
                 self._parts.append(text)
                 yield self._text()
             if deadline is not None:  # the flush has answered: allow a moment for anything still on its way
+                answered = True
                 deadline = min(deadline, loop.time() + SETTLE)
-        yield Heard(self._text())
+        yield Heard(self._text(), complete=answered)
 
 
 class SaarasListener:
@@ -240,6 +245,12 @@ class SaarasTranscriber:
     async def transcribe(self, audio: bytes, mime_type: str) -> str:
         if not audio:
             return ""
+        wav = mime_type in ("audio/wav", "audio/x-wav")
+        if wav and (pcm := _pcm16k(audio)) is not None and len(pcm) > REST_PIECE_SECONDS * LISTEN_RATE * 2:
+            return await self.transcribe_pcm(pcm)  # long: in pieces under the REST limit
+        return await self._send(audio, mime_type)
+
+    async def _send(self, audio: bytes, mime_type: str) -> str:
         ext = {"audio/wav": "wav", "audio/x-wav": "wav", "audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg",
                "audio/mpeg": "mp3", "audio/aac": "aac"}.get(mime_type, "wav")  # fmt: skip
         try:
@@ -258,7 +269,49 @@ class SaarasTranscriber:
         return str(getattr(result, "transcript", "") or "").strip()
 
     async def transcribe_pcm(self, pcm: bytes) -> str:
-        piece = REST_PIECE_SECONDS * LISTEN_RATE * 2
-        parts = [pcm[i : i + piece] for i in range(0, len(pcm), piece)]
-        texts = await asyncio.gather(*(self.transcribe(pcm_to_wav(p, LISTEN_RATE), "audio/wav") for p in parts if p))
+        """Any length: split into pieces under the REST limit, at the quietest moment near each cut so no
+        word is cut in half, and sent one after another (a failure stops the rest: nothing more is billed)."""
+        texts = []
+        for part in split_pcm(pcm):
+            texts.append(await self._send(pcm_to_wav(part, LISTEN_RATE), "audio/wav"))
         return " ".join(t for t in texts if t).strip()
+
+
+def _pcm16k(wav: bytes) -> bytes | None:
+    """The samples of a 16 kHz mono PCM16 WAV, or None for any other kind of file."""
+    import io
+    import wave
+
+    try:
+        with wave.open(io.BytesIO(wav), "rb") as w:
+            if w.getframerate() != LISTEN_RATE or w.getnchannels() != 1 or w.getsampwidth() != 2:
+                return None
+            return w.readframes(w.getnframes())
+    except (wave.Error, EOFError):
+        return None
+
+
+def split_pcm(pcm: bytes, seconds: int = REST_PIECE_SECONDS, search_seconds: float = 3.0) -> list[bytes]:
+    """PCM16 16 kHz cut into pieces of at most ``seconds``, each cut at the quietest 50 ms in the last
+    ``search_seconds`` before the limit."""
+    from array import array
+
+    rate = LISTEN_RATE
+    limit = seconds * rate  # samples
+    window = rate // 20
+    samples = array("h")
+    samples.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    out: list[bytes] = []
+    start = 0
+    while len(samples) - start > limit:
+        lo = start + limit - int(search_seconds * rate)
+        best, cut = None, start + limit
+        for at in range(lo, start + limit - window + 1, window):
+            energy = sum(abs(x) for x in samples[at : at + window : 8])
+            if best is None or energy < best:
+                best, cut = energy, at + window // 2
+        out.append(samples[start:cut].tobytes())
+        start = cut
+    if start < len(samples):
+        out.append(samples[start:].tobytes())
+    return out

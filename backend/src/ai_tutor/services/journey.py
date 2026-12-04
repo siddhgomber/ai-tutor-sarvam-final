@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import time
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
 
@@ -203,13 +204,20 @@ class Journey:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Moment not found")
         return m
 
-    async def runs(self, moment_id: str) -> list[Run]:
-        rows = await self.db.scalars(
+    async def runs(self, moment_id: str, *, lock: bool = False) -> list[Run]:
+        """Her runs of a moment. ``lock``: hold them (PostgreSQL row lock) until this request commits, so two
+        tabs or a resent reply are handled one after the other, and read them fresh."""
+        query = (
             select(Run)
             .where(Run.learner_id == self.learner.id, Run.moment_id == moment_id)
             .options(selectinload(Run.replies))
             .order_by(Run.run_number)
         )
+        if lock:
+            query = query.execution_options(populate_existing=True)
+            if self.db.get_bind().dialect.name == "postgresql":
+                query = query.with_for_update(of=Run)
+        rows = await self.db.scalars(query)
         return list(rows)
 
     async def all_runs(self) -> dict[str, list[Run]]:
@@ -597,9 +605,9 @@ class Journey:
         it only returns her own saved result)."""
         return await self._resent(await self.moment(moment_id), reply_id)
 
-    async def _resent(self, m: Moment, reply_id: str) -> ReplyOut | None:
+    async def _resent(self, m: Moment, reply_id: str, runs: list[Run] | None = None) -> ReplyOut | None:
         """The saved result of a reply the app already sent (a retry after a dropped connection)."""
-        for run in reversed(await self.runs(m.id)):
+        for run in reversed(runs if runs is not None else await self.runs(m.id)):
             if run.last_reply_id == reply_id and run.last_result:
                 return ReplyOut.model_validate(run.last_result)
             row = next((r for r in run.replies if r.reply_id == reply_id), None)
@@ -615,18 +623,26 @@ class Journey:
         evaluator: Evaluator,
         *,
         turn_id: str,
-        transcript: str | None,
+        transcript: str | None = None,
+        hear: Callable[[], Awaitable[str]] | None = None,
         audio: bool = False,
         reply_id: str | None = None,
     ) -> ReplyOut:
         """Check one reply to the current line and apply what it leads to (retry, next, moved on…).
-        The result is saved with the run before it is returned, so a reload or a lost connection never
-        loses progress, and a resent ``reply_id`` returns that saved result without a second check."""
+
+        ``hear`` turns her recording into words (Saaras); it runs only after consent, the line and the
+        reply id have been checked, so nothing is sent anywhere for a reply that can't count. The run is
+        locked meanwhile and the result saved with it before it is returned, so a reload or a lost
+        connection never loses progress, and a resent ``reply_id`` returns that saved result without a
+        second check."""
         self._require_consent()
         m = await self.moment(moment_id)
-        if reply_id and (saved := await self._resent(m, reply_id)) is not None:
+        runs = await self.runs(m.id, lock=True)
+        if reply_id and (saved := await self._resent(m, reply_id, runs)) is not None:
             return saved
-        run = await self._open(m)
+        run = next((r for r in runs if not r.completed), None)
+        if run is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "No active practice run")
         turn = self._current_turn(m, run)
         if turn.id != turn_id:
             raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current")
@@ -635,9 +651,10 @@ class Journey:
         if attempt > MAX_TRIES:  # can't happen: the third try always moves on
             raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current")
         ctx = await self._context(m, run, turn)
+        words = await hear() if hear is not None else (transcript or "")
         started = time.perf_counter()
         try:
-            result = await evaluator.evaluate(ctx, transcript or "", audio=audio)
+            result = await evaluator.evaluate(ctx, words, audio=audio)
         except EvaluationUnavailable:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t check that reply. Please try again.") from None
         latency = int((time.perf_counter() - started) * 1000)
@@ -650,16 +667,22 @@ class Journey:
                 feedback=Feedback(heard=False, positives=[], fix=None),
                 outcome="not_heard",
             )
-        if result.status != "on_topic":
-            out = await self._redirect(m, run, turn, result, attempt)
-        else:
-            out = await self._on_topic(m, run, turn, result, ctx, attempt, evaluator.name, latency, reply_id)
-        run.last_reply_id = reply_id
-        run.last_result = out.model_dump(mode="json")
-        run.updated_at = utcnow()
         try:
+            if result.status != "on_topic":
+                out = await self._redirect(m, run, turn, result, attempt)
+            else:
+                out = await self._on_topic(m, run, turn, result, ctx, attempt, evaluator.name, latency, reply_id)
+            run.last_reply_id = reply_id
+            run.last_result = out.model_dump(mode="json")
+            run.updated_at = utcnow()
             await self.db.flush()
-        except IntegrityError:  # another tab saved this try first
+        except IntegrityError:  # another tab (or this reply, resent) saved this try first
+            await self.db.rollback()  # expires everything loaded: read the learner and the lesson again
+            await self.db.refresh(self.learner)
+            self._moments = None
+            m = await self.moment(moment_id)
+            if reply_id and (saved := await self._resent(m, reply_id, await self.runs(m.id, lock=True))):
+                return saved
             raise HTTPException(status.HTTP_409_CONFLICT, "That line is no longer current") from None
         if m.kind != "baseline":
             await prog.mark_practised(self.db, self.learner, self.today())

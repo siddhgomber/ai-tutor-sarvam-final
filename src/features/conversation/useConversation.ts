@@ -172,7 +172,6 @@ export function useConversation(momentId: MomentId) {
 
   const showReply = useCallback(
     (r: Reply) => {
-      replyId.current = newReplyId(); // the next recording is a new reply
       applyReply(r);
       setHintError(null);
       const outcome = r.outcome ?? (r.feedback.heard ? 'next' : 'not_heard');
@@ -219,20 +218,29 @@ export function useConversation(momentId: MomentId) {
     void runQuery.refetch();
   }, [runQuery]);
 
+  /** Where she was before this try: the line's reprompt (with its hints) stays up after an error. */
+  const restingPhase = useCallback(
+    (): ConversationPhase => (reply?.outcome === 'retry' ? 'retry' : reply?.outcome === 'redirect' ? 'redirect' : 'turn'),
+    [reply],
+  );
+
   const failed = useCallback(
     (err: unknown) => {
       const error = err instanceof ApiError ? err : new ApiError('Something went wrong. Please try again.', 0, 'server');
       setLiveError(error);
       if (error.code === 'conflict') return resync();
-      setPhase(reply && (phase === 'checking' || phase === 'requesting') ? (reply.outcome === 'redirect' ? 'redirect' : 'retry') : 'turn');
+      setPhase(restingPhase());
     },
-    [phase, reply, resync],
+    [restingPhase, resync],
   );
 
   const startRecording = useCallback(async () => {
     if (!turn) return;
     stopSpeech();
     setLiveError(null);
+    // A new recording is a new reply. (Only the same recording, sent again after a dropped connection,
+    // reuses its id, so the server never counts it twice.)
+    replyId.current = newReplyId();
     setPhase('requesting');
     if (mode === 'upload') {
       await recorder.start();
@@ -281,8 +289,8 @@ export function useConversation(momentId: MomentId) {
 
   const startOver = useCallback(() => {
     capture.cancel();
-    setPhase(reply?.outcome === 'retry' ? 'retry' : reply?.outcome === 'redirect' ? 'redirect' : 'turn');
-  }, [capture, reply]);
+    setPhase(restingPhase());
+  }, [capture, restingPhase]);
 
   const nextHint = useCallback(() => {
     if (!turn || phase !== 'retry') return;
@@ -314,8 +322,8 @@ export function useConversation(momentId: MomentId) {
   useEffect(() => {
     if (phase !== 'requesting') return;
     if (micStatus === 'recording') setPhase('listening');
-    if (micStatus === 'denied' || micStatus === 'error' || micStatus === 'unsupported') setPhase(reply?.outcome === 'retry' ? 'retry' : 'turn');
-  }, [phase, micStatus, reply]);
+    if (micStatus === 'denied' || micStatus === 'error' || micStatus === 'unsupported') setPhase(restingPhase());
+  }, [phase, micStatus, restingPhase]);
 
   return {
     moment: moment.data,

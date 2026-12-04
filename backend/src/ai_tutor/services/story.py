@@ -53,7 +53,9 @@ class StoryResult(BaseModel):
 class StoryCoach(Protocol):
     name: str
 
-    async def coach(self, transcript: str, *, audio: bool = False) -> StoryResult: ...
+    async def coach(self, transcript: str, *, audio: bool = False, teacher_ref: str = "") -> StoryResult:
+        """``teacher_ref``: a salted hash of the learner (OpenAI's safety_identifier)."""
+        ...
 
 
 STORY_PROMPT = """\
@@ -184,7 +186,7 @@ class LunaStoryCoach:
         self.models = model_list(model) or ["gpt-6-luna"]
         self.timeout = timeout
 
-    async def coach(self, transcript: str, *, audio: bool = False) -> StoryResult:
+    async def coach(self, transcript: str, *, audio: bool = False, teacher_ref: str = "") -> StoryResult:
         story = _clean_story(transcript)
         if not content_words(story) or len(story.split()) < 3:
             return StoryResult(heard=False, transcript="", positives=[], fix=None)
@@ -204,6 +206,8 @@ class LunaStoryCoach:
             "max_output_tokens": 1500,
             "store": False,
         }
+        if teacher_ref:
+            request["safety_identifier"] = teacher_ref
         candidates = self.pool.candidates()
         if not candidates:
             raise EvaluationUnavailable("no OpenAI keys configured")
@@ -239,7 +243,7 @@ class RuleBasedStoryCoach:
 
     name = "rules"
 
-    async def coach(self, transcript: str, *, audio: bool = False) -> StoryResult:
+    async def coach(self, transcript: str, *, audio: bool = False, teacher_ref: str = "") -> StoryResult:
         text = transcript.strip() or ("A parent asked me about lunch and I told her he eat well." if audio else "")
         if len(text.split()) < 3:
             return StoryResult(heard=False, transcript="", positives=[], fix=None)

@@ -19,7 +19,7 @@ import type { RecorderStatus } from './useRecorder';
 export type StartResult = { ok: true } | { ok: false; reason: 'denied' | 'transport' | 'error'; error?: ApiError };
 
 const CONNECT_TIMEOUT_MS = 8_000;
-const RESULT_TIMEOUT_MS = 30_000;
+const RESULT_TIMEOUT_MS = 90_000; // hearing again from the recording (if the stream dropped) + checking
 const SERVER_CODES: Record<string, ApiError['code']> = {
   conflict: 'conflict',
   not_found: 'not_found',

@@ -29,6 +29,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    or_,
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -205,6 +206,12 @@ class Reply(Base):
     level: Mapped[int | None] = mapped_column(Integer, nullable=True)  # RESPONSELEVEL after this reply
 
     run: Mapped[Run] = relationship(back_populates="replies")
+
+
+def shown_reply() -> Any:
+    """Replies whose corrections and lines she has been shown: all but a retry (its slips stay hidden while
+    she finds them with the hints), so nothing from a retry can be voiced or confirmed."""
+    return or_(Reply.outcome.is_(None), Reply.outcome != "retry")
 
 
 class PracticeDay(Base):

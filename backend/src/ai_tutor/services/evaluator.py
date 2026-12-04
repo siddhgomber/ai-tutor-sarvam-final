@@ -807,10 +807,10 @@ def tidy_errors(errors: list[GrammarError], reply: str) -> list[GrammarError]:
     return kept
 
 
-def tidy_positives(positives: list[str], has_errors: bool) -> list[str]:
+def tidy_positives(positives: list[str], errors: list[GrammarError]) -> list[str]:
     lines = [p for p in (clean_line(x, 10) for x in positives) if p and phrase_key(p) != phrase_key(NO_MISTAKES)]
-    if has_errors:
-        return lines[:1] or ["You answered clearly"]
+    if errors:  # shown on a retry too, so it must not give the answer away
+        return [p for p in lines if not gives_away(p, errors)][:1] or ["You answered clearly"]
     return [lines[0] if lines else "You sounded warm and kind", NO_MISTAKES]
 
 
@@ -856,21 +856,82 @@ HINT_TEMPLATES: dict[str, tuple[str, str, str]] = {
     ),
 }
 HINT_MAX_WORDS = 24
+# Everyday words a hint may use even when a correction adds them ("Look at the words before 'school'").
+# They still give the answer away when quoted ("Add 'the'"), which is checked separately.
+_HINT_COMMON = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "to",
+        "of",
+        "in",
+        "on",
+        "at",
+        "and",
+        "but",
+        "or",
+        "for",
+        "with",
+        "from",
+        "about",
+        "this",
+        "that",
+        "these",
+        "those",
+        "it",
+        "is",
+        "be",
+        "you",
+        "your",
+        "her",
+        "his",
+        "she",
+        "he",
+        "they",
+        "them",
+        "their",
+        "there",
+        "then",
+        "than",
+    ]
+)
+_QUOTED = re.compile(r"['\"‘’“”]([^'\"‘’“”]{1,40})['\"‘’“”]")
+
+
+def answer_words(errors: list[GrammarError]) -> set[str]:
+    """The words her corrections add (in a correction but not in her original words): a hint or a line
+    shown on a retry must not contain them, or it gives the answer away."""
+    out: set[str] = set()
+    for e in errors:
+        said = set(phrase_key(e.original).split())
+        out |= {w for w in phrase_key(e.correction).split() if w not in said}
+    return out
+
+
+def gives_away(text: str, errors: list[GrammarError]) -> bool:
+    """True if ``text`` names a word her corrections add: any uncommon one, or even a small one in quotes."""
+    new = answer_words(errors)
+    if not new:
+        return False
+    words = set(phrase_key(text).split())
+    if any(w in words for w in new if w not in _HINT_COMMON):
+        return True
+    quoted = {w for q in _QUOTED.findall(text) for w in phrase_key(q).split()}
+    return bool(quoted & new)
 
 
 def tidy_hints(hints: list[str], errors: list[GrammarError]) -> list[str]:
-    """Exactly three hints when there are mistakes, else none. A hint that is missing, too long or contains
-    any corrected words is swapped for a fixed one of the same step, so a hint never gives the answer."""
+    """Exactly three hints when there are mistakes, else none. A hint that is missing, too long or names any
+    word the corrections add is swapped for a fixed one of the same step, so a hint never gives the answer."""
     if not errors:
         return []
     first = errors[0]
-    fixes = [phrase_key(e.correction) for e in errors if phrase_key(e.correction) != phrase_key(e.original)]
     out: list[str] = []
     for step in range(3):
         text = _display(hints[step], 200) if step < len(hints) else ""
         line = clean_line(text, HINT_MAX_WORDS) if text else None
-        gives_away = line is not None and any(f and f" {f} " in f" {phrase_key(line)} " for f in fixes)
-        if not line or gives_away:
+        if not line or gives_away(line, errors):
             line = HINT_TEMPLATES.get(first.type, HINT_TEMPLATES["other"])[step].format(
                 original=_display(first.original, 60)
             )
@@ -922,7 +983,7 @@ def tidy(answer: Answer, reply: str, ctx: LineContext) -> Evaluation:
         heard=True,
         transcript=reply,
         status="on_topic",
-        positives=tidy_positives(answer.positives, bool(errors)),
+        positives=tidy_positives(answer.positives, errors),
         fix=GrammarFix(wrong=first.original, better=first.fixed_sentence) if first else None,
         tip=first.explanation if first else None,
         category=clean_category(first.type) if first else None,

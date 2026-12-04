@@ -167,6 +167,59 @@ def test_a_resent_reply_is_never_checked_twice(learner: TestClient) -> None:
     assert bad.status_code == 422
 
 
+def test_nothing_is_sent_to_speech_recognition_for_a_reply_that_cannot_count(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Consent, the current line and a resent reply id are all checked before her audio leaves the server."""
+    from ai_tutor.main import create_app
+
+    from .conftest import make_settings
+    from .test_realtime_audio import FakeTranscriber
+
+    transcriber = FakeTranscriber("Don’t worry, she will settle in quickly.")
+    with TestClient(create_app(make_settings(tmp_path), transcriber=transcriber)) as c:  # type: ignore[arg-type]
+        enter(c, consent=False)
+        assert reply(c, "morning-greeting", "mg-1", audio=True).status_code == 428
+        c.post("/api/tutor/onboarding", json={"consent": True}, headers=CSRF)
+        c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+        assert reply(c, "morning-greeting", "mg-2", audio=True).status_code == 409  # not the current line
+        assert transcriber.calls == []
+        url = "/api/tutor/moments/morning-greeting/replies"
+        data = {"turn_id": "mg-1", "reply_id": "3f2c1a9e-0000-4000-8000-0000000000aa"}
+        audio = {"audio": ("r.webm", b"x", "audio/webm")}
+        first = c.post(url, data=data, files=audio, headers=CSRF).json()
+        again = c.post(url, data=data, files=audio, headers=CSRF).json()
+        assert again["id"] == first["id"] and transcriber.calls == ["audio/webm"]  # heard once, counted once
+
+
+def test_two_saves_of_the_same_try_never_crash(learner: TestClient) -> None:
+    """If another tab (or the same reply, resent) saved this try in the meantime, the answer is the saved
+    result or a 409 — never a 500."""
+    import asyncio
+
+    from sqlalchemy.exc import IntegrityError
+
+    from ai_tutor.services import journey as journey_module
+
+    learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+    url = "/api/tutor/moments/morning-greeting/replies"
+    data = {"turn_id": "mg-1", "transcript": SLIP, "reply_id": "3f2c1a9e-0000-4000-8000-0000000000bb"}
+    saved = learner.post(url, data=data, headers=CSRF).json()
+    original = journey_module.Journey._on_topic
+    calls = {"n": 0}
+
+    async def clash(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        raise IntegrityError("insert", {}, Exception("unique"))
+
+    journey_module.Journey._on_topic = clash  # type: ignore[method-assign]
+    try:
+        other = learner.post(url, data={**data, "reply_id": "3f2c1a9e-0000-4000-8000-0000000000cc"}, headers=CSRF)
+        assert other.status_code == 409 and calls["n"] == 1
+    finally:
+        journey_module.Journey._on_topic = original  # type: ignore[method-assign]
+    assert learner.post(url, data=data, headers=CSRF).json()["id"] == saved["id"]
+    del asyncio
+
+
 def test_the_first_chat_always_moves_on(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/hello-elsa/run", json={}, headers=CSRF).json()
     r = reply(learner, "hello-elsa", run["turnIds"][0], "I am teaching for five year and she have many kids.").json()

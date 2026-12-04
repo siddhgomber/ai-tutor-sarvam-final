@@ -233,8 +233,9 @@ def test_voice_allows_own_fixes_praise_and_the_parents_reply(audio_client: TestC
         "/api/tutor/moments/morning-greeting/replies", data={"turn_id": "mg-1", "transcript": SAID}, headers=CSRF
     ).json()
     assert slip["outcome"] == "retry"
+    # While she is still finding it with the hints, the correction can't be voiced (or confirmed by a guess).
     better = "Don’t worry, she will settle quickly."
-    assert audio_client.post("/api/tutor/voice", json={"text": better}, headers=CSRF).status_code == 200
+    assert audio_client.post("/api/tutor/voice", json={"text": better}, headers=CSRF).status_code == 404
 
     good = audio_client.post(
         "/api/tutor/moments/morning-greeting/replies", data={"turn_id": "mg-1", "transcript": GOOD}, headers=CSRF
@@ -244,6 +245,16 @@ def test_voice_allows_own_fixes_praise_and_the_parents_reply(audio_client: TestC
     assert synth.calls[-1][1].voice == "ritu_en_edtech"  # the coach praises
     assert audio_client.post("/api/tutor/voice", json={"text": good["followUp"]}, headers=CSRF).status_code == 200
     assert synth.calls[-1][1].voice == "roopa_en_conversational"  # the parent answers
+
+
+def test_voice_allows_a_fix_once_it_has_been_shown(audio_client: TestClient) -> None:
+    for _ in range(3):
+        last = audio_client.post(
+            "/api/tutor/moments/morning-greeting/replies", data={"turn_id": "mg-1", "transcript": SAID}, headers=CSRF
+        ).json()
+    assert last["outcome"] == "moved_on"
+    better = "Don’t worry, she will settle quickly."
+    assert audio_client.post("/api/tutor/voice", json={"text": better}, headers=CSRF).status_code == 200
 
 
 def test_voice_needs_session_and_reports_unavailable(settings: Settings) -> None:
@@ -481,6 +492,75 @@ def test_saaras_session_relays_audio_and_finishes_on_flush() -> None:
     assert "key" not in url.split("?")[1]  # the key goes in a header, never the URL
 
 
+def test_saaras_stream_that_drops_is_not_trusted() -> None:
+    """A stream that closes (or never answers the flush) gives an incomplete Heard: the recording is
+    transcribed again rather than grading half a sentence."""
+    from ai_tutor.services.listen import _SaarasSession
+
+    class Dropping(FakeSaarasSocket):
+        async def __anext__(self) -> str:
+            if not self._queue.empty():
+                return await super().__anext__()
+            raise StopAsyncIteration  # Saaras closed the stream
+
+    async def go() -> list[ListenEvent]:
+        session = _SaarasSession(Dropping([_data("Good morning, don't worry")], []))
+        events = [e async for e in session.events()]
+        await session.close()
+        return events
+
+    assert asyncio.run(go())[-1] == Heard("Good morning, don't worry", complete=False)
+
+
+def test_socket_falls_back_when_the_stream_is_incomplete(settings: Settings) -> None:
+    transcriber = FakeTranscriber(GOOD)
+    listener = FakeListener(["Don’t worry,", Heard("Don’t worry,", complete=False)])
+    with make_client(settings, None, listener, transcriber) as c:
+        enter(c)
+        c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+        _, msg = speak(c, {"turnId": "mg-1"}, frames=2)
+    assert transcriber.calls == ["audio/wav"] and msg["reply"]["transcript"] == GOOD
+
+
+def test_long_recordings_are_split_at_a_quiet_moment() -> None:
+    from ai_tutor.services.listen import split_pcm
+
+    loud, quiet = b"\xff\x3f" * 16_000, b"\x00\x00" * 1_600  # 1 s of sound, 0.1 s of silence
+    pcm = loud * 23 + quiet + loud * 20  # 43.1 s with a pause at 23 s
+    parts = split_pcm(pcm)
+    assert len(parts) == 2 and b"".join(parts) == pcm
+    assert 23 * 32_000 <= len(parts[0]) <= 23 * 32_000 + len(quiet)  # cut inside the pause, not mid-word
+    assert all(len(p) <= 25 * 32_000 for p in parts)
+
+
+def test_long_wav_uploads_go_to_saaras_in_pieces_and_stop_at_a_failure() -> None:
+    from ai_tutor.services.listen import SaarasTranscriber
+
+    calls: list[int] = []
+
+    class STT:
+        def __init__(self, fail_at: int | None = None) -> None:
+            self.fail_at = fail_at
+
+        async def transcribe(self, *, file: tuple[str, bytes, str], **kwargs: Any) -> object:
+            calls.append(len(file[1]))
+            assert kwargs["mode"] == "verbatim" and kwargs["language_code"] == "en-IN"
+            if self.fail_at is not None and len(calls) == self.fail_at:
+                raise RuntimeError("503")
+            return SimpleNamespace(transcript=f"part {len(calls)}.")
+
+    stt = SaarasTranscriber("key")
+    stt._client = SimpleNamespace(speech_to_text=STT())
+    wav = pcm_to_wav(b"\x10\x00" * 16_000 * 61, 16_000)  # 61 s
+    assert asyncio.run(stt.transcribe(wav, "audio/wav")) == "part 1. part 2. part 3."
+    assert len(calls) == 3 and all(n <= 25 * 32_000 + 44 for n in calls)
+    calls.clear()
+    stt._client = SimpleNamespace(speech_to_text=STT(fail_at=1))
+    with pytest.raises(SpeechUnavailable):
+        asyncio.run(stt.transcribe(wav, "audio/wav"))
+    assert len(calls) == 1  # nothing more is sent (or billed) after a failure
+
+
 def test_saaras_error_message_raises() -> None:
     from ai_tutor.services.listen import _SaarasSession
 
@@ -647,6 +727,50 @@ def test_luna_guardrails() -> None:
     invented = luna_json(errors=[{**json.loads(luna_json())["errors"][0], "original": "she go"}])
     ev = LunaEvaluator(FakePool([FakeOpenAI({"m": response(invented)})]), "m")  # type: ignore[arg-type]
     assert asyncio.run(ev.evaluate(_ctx(), "Don't worry, she settle quickly.")).fix is None
+
+
+def test_hints_and_retry_positives_never_name_a_corrected_word() -> None:
+    from ai_tutor.services.evaluator import GrammarError, gives_away, tidy_hints, tidy_positives
+
+    come = [
+        GrammarError(original="he come", correction="he came", type="tense", explanation="x", fixed_sentence="He came.")
+    ]
+    will = [
+        GrammarError(original="settle", correction="will settle", type="tense", explanation="x", fixed_sentence="x")
+    ]
+    article = [
+        GrammarError(
+            original="call principal",
+            correction="call the principal",
+            type="article",
+            explanation="x",
+            fixed_sentence="x",
+        )
+    ]
+    assert gives_away("Say came instead of come.", come) and gives_away("Use will before settle.", will)
+    assert gives_away("Add 'the' before principal.", article)  # a small word, but quoted
+    assert not gives_away("Look at the words before 'principal'.", article)  # an everyday word, not quoted
+    assert not gives_away("Think about when this happened.", come)
+    hints = tidy_hints(["Think about the time.", "Say came instead of come.", "Use came."], come)
+    assert hints[0] == "Think about the time." and all("came" not in h for h in hints)
+    assert tidy_positives(["You used came well", "Kind"], come) == ["Kind"]
+
+
+def test_story_check_is_private_too() -> None:
+    from ai_tutor.services.story import LunaStoryCoach
+
+    story = json.dumps(
+        {"heard": True, "transcript": "The mother asked about lunch and I said he eat well.", "positives": ["Clear"],
+         "errors": [], "corrected": None, "better_line": "He ate well today.", "fillers": 0}
+    )  # fmt: skip
+    client = FakeOpenAI({"m": response(story)})
+    result = asyncio.run(
+        LunaStoryCoach(FakePool([client]), "m").coach(  # type: ignore[arg-type]
+            "The mother asked about lunch and I said he eat well.", teacher_ref="ref1"
+        )
+    )
+    req = client.requests[0]
+    assert result.heard and req["store"] is False and req["safety_identifier"] == "ref1"
 
 
 def test_luna_reads_the_final_answer_among_several_items() -> None:

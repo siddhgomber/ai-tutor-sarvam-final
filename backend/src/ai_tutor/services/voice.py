@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..logs import log
-from ..models import Learner, Moment, Reply, Run
+from ..models import Learner, Moment, Reply, Run, shown_reply
 from .audio import VOICE_RATE, pcm_to_wav, resample, trim_silence, wav_to_pcm
 from .content import published_moments
 from .evaluator import (
@@ -244,7 +244,11 @@ class VoiceService:
         rows = await db.execute(
             select(Run.moment_id, Reply.follow_up, Reply.spoken)
             .join(Run, Reply.run_id == Run.id)
-            .where(Run.learner_id == learner.id, (Reply.follow_up == text) | (Reply.spoken == text))
+            .where(
+                Run.learner_id == learner.id,
+                shown_reply(),
+                (Reply.follow_up == text) | (Reply.spoken == text),
+            )
             .limit(1)
         )
         row = rows.first()

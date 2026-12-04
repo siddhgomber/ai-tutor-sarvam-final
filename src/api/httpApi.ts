@@ -13,6 +13,7 @@ import {
   SummarySchema,
   type MomentId,
 } from '@/types/tutor';
+import { toWav16k } from '@/lib/audio/wav';
 import { notifySessionLost } from './session';
 import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
 
@@ -37,7 +38,9 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  */
 
 const DEFAULT_TIMEOUT_MS = 20_000;
-const REPLY_TIMEOUT_MS = 45_000;
+// Hearing (up to 30 s) plus checking (up to 25 s a try): a resend after this waits for the first and
+// gets its saved result, so it never counts twice.
+const REPLY_TIMEOUT_MS = 90_000;
 
 const statusCode = (status: number): ApiError['code'] => {
   // The AccessGate answers 403 when the session cookie is missing/expired.
@@ -81,6 +84,13 @@ export async function fetchVoice(text: string, baseUrl: string = import.meta.env
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The recording as 16 kHz WAV (the server cuts long ones for speech recognition), with a file name. */
+async function audioPart(audio: Blob, name: string): Promise<[Blob, string]> {
+  const wav = await toWav16k(audio);
+  const ext = wav.type === 'audio/wav' ? 'wav' : audio.type.includes('mp4') ? 'm4a' : 'webm';
+  return [wav, `${name}.${ext}`];
 }
 
 export function createHttpApi(baseUrl = ''): TutorApi {
@@ -153,22 +163,22 @@ export function createHttpApi(baseUrl = ''): TutorApi {
         method: 'POST',
         body: json({ restart: Boolean(options?.restart), quick: Boolean(options?.quick) }),
       }),
-    submitReply: (id, input: SubmitReplyInput) => {
+    submitReply: async (id, input: SubmitReplyInput) => {
       const form = new FormData();
       form.set('turn_id', input.turnId);
       if (input.replyId) form.set('reply_id', input.replyId);
       if (input.transcript) form.set('transcript', input.transcript);
-      if (input.audio) form.set('audio', input.audio, `reply.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
+      if (input.audio) form.set('audio', ...(await audioPart(input.audio, 'reply')));
       return request(`${momentPath(id)}/replies`, ReplySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },
     revealHint: (id, turnId, number) =>
       request(`${momentPath(id)}/hints`, HintResultSchema, { method: 'POST', body: json({ turnId, number }) }),
     getSummary: (id) => request(`${momentPath(id)}/summary`, SummarySchema),
     getStories: () => request(`${root}/stories`, z.array(StorySchema)),
-    tellStory: (input) => {
+    tellStory: async (input) => {
       const form = new FormData();
       if (input.transcript) form.set('transcript', input.transcript);
-      if (input.audio) form.set('audio', input.audio, `story.${input.audio.type.includes('mp4') ? 'm4a' : 'webm'}`);
+      if (input.audio) form.set('audio', ...(await audioPart(input.audio, 'story')));
       return request(`${root}/stories`, StorySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },
     deleteStory: (id) => noContent(`${root}/stories/${id}`),

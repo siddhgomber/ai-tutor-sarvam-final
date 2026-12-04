@@ -52,11 +52,11 @@ REPLY_ID = r"^[A-Za-z0-9-]{8,64}$"  # the app's UUID for one recorded reply (res
 
 
 async def _transcript(request: Request, data: bytes | None, mime: str | None, typed: str | None) -> str:
-    """Her words: Saaras' transcript of the recording. Only in offline mode (no Saaras) is the browser's own
-    transcript used, so the checker can't be fed arbitrary text when real speech recognition is on."""
+    """Her words: Saaras' transcript of the recording. Only the offline demo (the rules checker, no Saaras)
+    uses the browser's own transcript, so the real checker can never be fed typed text."""
     st = state(request)
     if st.transcriber is None:
-        return (typed or "").strip()
+        return (typed or "").strip() if st.evaluator.name == "rules" else ""
     if data is None:
         return ""
     try:
@@ -154,15 +154,15 @@ async def submit_reply(
     its saved result and is never checked or counted twice."""
     limit(request, "replies", f"learner:{learner.id}")
     data, mime = await _read_audio(request, audio)
-    j = journey(request, db, learner)
-    if reply_id and (saved := await j.resent(moment_id, reply_id)) is not None:
-        return saved
-    words = await _transcript(request, data, mime, transcript)
-    return await j.reply(
+
+    async def hear() -> str:  # only once consent, the line and the reply id have been checked
+        return await _transcript(request, data, mime, transcript)
+
+    return await journey(request, db, learner).reply(
         moment_id,
         state(request).evaluator,
         turn_id=turn_id,
-        transcript=words,
+        hear=hear,
         audio=data is not None,
         reply_id=reply_id,
     )
@@ -241,7 +241,8 @@ async def tell_story(
     st = state(request)
     words = await _transcript(request, data, mime, transcript)
     try:
-        result = await st.story_coach.coach(words, audio=data is not None)
+        ref = journey(request, db, learner).teacher_ref()
+        result = await st.story_coach.coach(words, audio=data is not None, teacher_ref=ref)
     except EvaluationUnavailable:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t read that just now. Please try again.") from None
     return await svc.save_story(

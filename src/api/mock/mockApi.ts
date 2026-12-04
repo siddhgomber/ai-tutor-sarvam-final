@@ -506,6 +506,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         run.responseLevel = clampLevel(run.responseLevel - 1);
         const out: Reply = { ...base, id: null, feedback: { heard: true, positives: [], fix: null }, outcome: 'redirect', reprompt: REDIRECT_TEXT(m.character.name) };
         out.run = toRun(m, run);
+        if (input.replyId) run.results[input.replyId] = out;
         save(state);
         return wait(out);
       }
@@ -541,7 +542,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       run.lineFeedback = feedback;
       if (outcome === 'retry') {
         run.lineHints = hintsFor(feedback);
-        run.lineAnswer = answerFor(transcript, feedback) ?? '';
+        run.lineAnswer = answerFor(transcript, feedback) ?? feedback.fix?.better ?? '';
         reply.reprompt = (attempt === MAX_TRIES - 1 ? LAST_TRY_TEXT : RETRY_TEXT)(m.character.name);
         reply.triesLeft = MAX_TRIES - attempt;
         reply.hintsUsed = run.hintsUsed;

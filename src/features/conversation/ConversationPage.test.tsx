@@ -2,7 +2,8 @@ import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeMic } from '@/test/fakeMic';
-import { renderRoute } from '@/test/utils';
+import { renderRoute, testApi } from '@/test/utils';
+import { ApiError } from '@/api/types';
 
 vi.mock('@/hooks/useRecorder', () => import('@/test/fakeMic'));
 
@@ -75,6 +76,25 @@ describe('Conversation', () => {
     expect(card).toHaveTextContent('Tense');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Response 2 of 5')).toBeInTheDocument();
+  });
+
+  it('an error on another try keeps the reprompt and the hints she opened', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    renderRoute('/moments/morning-greeting', api);
+    await speak(user, 'Don’t worry, she settle quickly.');
+    const card = await screen.findByRole('region', { name: 'Have another go' });
+    await user.click(within(card).getByRole('button', { name: 'Show a hint' }));
+    await within(card).findByText('Hint 1');
+    const real = api.submitReply.bind(api);
+    api.submitReply = () => Promise.reject(new ApiError('Couldn’t check that reply. Please try again.', 502, 'unavailable'));
+    await speak(user, 'Don’t worry, she will settle in quickly.');
+    expect(await screen.findByText('Couldn’t check that reply. Please try again.')).toBeInTheDocument();
+    const still = screen.getByRole('region', { name: 'Have another go' });
+    expect(within(still).getByText('Hint 1')).toBeInTheDocument();
+    api.submitReply = real;
+    await speak(user, 'Don’t worry, she will settle in quickly.');
+    expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
   });
 
   it('asks to try again when nothing was heard', async () => {
