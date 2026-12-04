@@ -7,9 +7,11 @@ send Saaras a flush and use the finished transcript (no voice-activity guessing 
 Fallback path: if the stream is unavailable or produced nothing, the audio we still hold in memory (or an
 uploaded recording) is sent to Saaras' REST endpoint instead, in pieces under its 30-second limit.
 
-"verbatim" mode keeps her filler words, repetitions and real mistakes, so the grammar check sees what she
-actually said ("transcribe" mode would tidy them away). Audio and transcripts are never logged or stored
-here; only the final transcript goes on to the checker.
+Always "verbatim" mode (fixed here, not a setting): Saaras writes exactly what she said, word for word,
+with her filler words, repetitions, spoken numbers and real mistakes, and no normalisation. Nothing in
+the app autocorrects it afterwards: the checker and the screen get her words as Saaras wrote them
+("transcribe" mode would tidy them, so it is never used). Audio and transcripts are never logged or
+stored here; only the final transcript goes on to the checker.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from .audio import LISTEN_RATE, pcm_to_wav
 
 SARVAM_WS = "wss://api.sarvam.ai/speech-to-text/ws"
 LANGUAGE = "en-IN"  # Indian English: Hindi words she uses still come through (Devanagari or Roman letters)
+MODE = "verbatim"  # exactly what she said: never normalised or corrected (see the module notes)
 SEND_BYTES = LISTEN_RATE * 2 // 4  # relay audio to Saaras in 250 ms pieces
 FLUSH_WAIT = 3.0  # after Stop, wait this long at most for Saaras' last words
 REST_PIECE_SECONDS = 25  # the REST endpoint takes under 30 s per request
@@ -181,12 +184,10 @@ class SaarasListener:
 
     name = "saaras"
 
-    def __init__(
-        self, api_key: str, model: str = "saaras:v4", mode: str = "verbatim", connect_timeout: float = 8.0
-    ) -> None:
+    def __init__(self, api_key: str, model: str = "saaras:v4", connect_timeout: float = 8.0) -> None:
         self._key = api_key
         self.model = model
-        self.mode = mode
+        self.mode = MODE
         self.connect_timeout = connect_timeout
 
     def url(self) -> str:
@@ -228,10 +229,10 @@ class SaarasTranscriber:
 
     name = "saaras"
 
-    def __init__(self, api_key: str, model: str = "saaras:v4", mode: str = "verbatim", timeout: float = 30.0) -> None:
+    def __init__(self, api_key: str, model: str = "saaras:v4", timeout: float = 30.0) -> None:
         self._key = api_key
         self.model = model
-        self.mode = mode
+        self.mode = MODE
         self.timeout = timeout
         self._client: Any = None
 

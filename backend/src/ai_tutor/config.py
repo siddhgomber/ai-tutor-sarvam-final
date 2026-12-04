@@ -47,11 +47,10 @@ class Settings(BaseSettings):
     evaluator: Literal["luna", "rules"] = "luna"
 
     # Sarvam: Saaras v4 hears the teacher (speech to text, verbatim, Indian English) and Bulbul v4 Flash
-    # speaks the parent and coach lines (English only). Server-side only, like the OpenAI keys.
+    # speaks the parent's lines (English only; VANI is text only). Server-side only, like the OpenAI keys.
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v4"
-    # verbatim keeps her filler words and real mistakes; "transcribe" would tidy them away.
-    sarvam_stt_mode: Literal["verbatim", "transcribe", "codemix", "translit"] = "verbatim"
+    # Saaras always runs in "verbatim" mode (listen.MODE, not a setting): her exact words, never tidied.
     sarvam_tts_model: str = "bulbul:v4-flash"
     voice_enabled: bool = True  # parent lines spoken by Bulbul (else the browser's voice); VANI is text only
     parent_voice: str = "roopa_en_conversational"  # mothers and other parents

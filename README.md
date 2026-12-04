@@ -11,8 +11,14 @@ and is **never recorded or stored** — only transcripts are saved.
 
 **The stack:** Sarvam **Saaras v4** hears her (speech to text, verbatim, Indian English) → OpenAI
 **GPT-6 Luna** checks the grammar, writes three hints and the parent's next line (one structured
-answer, nothing stored at OpenAI) → Sarvam **Bulbul v4 Flash** speaks the coach's praise and the
-parent's line (English only, each sentence recorded once and replayed free).
+answer, nothing stored at OpenAI) → Sarvam **Bulbul v4 Flash** speaks the parent's line (English only,
+each sentence recorded once and replayed free). VANI herself is text only.
+
+**Her words are never autocorrected.** Saaras always runs in `verbatim` mode (fixed in code, not a
+setting): her fillers, repetitions, spoken numbers and real mistakes stay as she said them. What she
+sees and what is stored is that text exactly; the model only points to mistakes and never rewrites her
+words (in "Tell me what happened" only names are swapped for roles, for privacy). The browser's own
+speech-to-text, which autocorrects, is never shown with the real backend.
 A database console at `/admin` manages content and operations.
 
 **What's built against the PRD (FR-1 … FR-40):** see [`docs/VANI-MVP.md`](docs/VANI-MVP.md).
