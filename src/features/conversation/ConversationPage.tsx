@@ -122,7 +122,7 @@ export default function ConversationPage() {
           <ProgressBar value={position} max={total} label={responseLabel} className="mt-[8.2px] h-[5px] bg-edge" />
         </div>
 
-        <Talk dep={`${run.turnIndex}:${phase}:${c.caption}:${chat}:${c.reply?.attempt ?? 0}`}>
+        <Talk dep={`${run.turnIndex}:${phase}:${c.caption}:${chat}:${c.reply?.attempt ?? 0}:${c.hints.length}`}>
           {showStage && !wide && (
             <div>
             <AvatarStage

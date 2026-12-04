@@ -66,8 +66,13 @@ MAX_HINTS = 4
 # Fixed lines, shown as text only (never written by the model, never spoken). {name} is the parent.
 RETRY_TEXT = "Almost! Have another go at your reply to {name}."
 LAST_TRY_TEXT = "So close! One more try at your reply to {name}."
-MOVED_ON_TEXT = "Let's keep going. Here is one way to say it:"
-REDIRECT_TEXT = "Oops, let's stay in our conversation! Please reply to {name}, just as you would at school."
+MOVED_ON_TEXT = "Let’s keep going. Here is one way to say it:"
+REDIRECT_TEXT = "Oops, let’s stay in our conversation! Please reply to {name}, just as you would at school."
+
+
+def reprompt_for(attempt: int, name: str) -> str:
+    """The text that asks her to try the line again (never spoken)."""
+    return (LAST_TRY_TEXT if attempt == MAX_TRIES - 1 else RETRY_TEXT).format(name=name)
 
 
 def hints_allowed(level: int) -> int:
@@ -130,7 +135,7 @@ def improved_since(before: Reply | None, after: Reply) -> list[str]:
     return improved_words(before.transcript, pairs, after.transcript)
 
 
-def reply_out(r: Reply, previous: Reply | None = None, run: Run | None = None) -> ReplyOut:
+def reply_out(r: Reply, previous: Reply | None = None, run: Run | None = None, name: str = "") -> ReplyOut:
     """A stored reply as the app sees it. On a retry the slips stay hidden (the hints lead her to them);
     with ``run`` (her current line) the hints she has revealed so far come back too, for a resume."""
     retry = r.outcome == "retry"
@@ -161,6 +166,8 @@ def reply_out(r: Reply, previous: Reply | None = None, run: Run | None = None) -
         out.reprompt = MOVED_ON_TEXT
     if retry:
         out.tries_left = max(0, MAX_TRIES - r.attempt)
+        if name:
+            out.reprompt = reprompt_for(r.attempt, name)
         if run is not None:
             out.hints_used = run.hints_used
             out.hints_available = hints_allowed(run.response_level)
@@ -254,7 +261,12 @@ class Journey:
         turn_index = min(run.turn_index, len(turns) - 1)  # scripts can shrink in the console
         current = turns[turn_index].id if not run.completed else None
         replies = [
-            reply_out(r, a[-2] if len(a := view.attempts(t.id)) > 1 else None, run if t.id == current else None)
+            reply_out(
+                r,
+                a[-2] if len(a := view.attempts(t.id)) > 1 else None,
+                run if t.id == current else None,
+                m.character_name,
+            )
             for t in turns
             if (r := view.latest(t.id))
         ]
@@ -592,7 +604,7 @@ class Journey:
                 return ReplyOut.model_validate(run.last_result)
             row = next((r for r in run.replies if r.reply_id == reply_id), None)
             if row is not None:
-                out = reply_out(row)
+                out = reply_out(row, name=m.character_name)
                 out.run = self.to_run(m, run)
                 return out
         return None
@@ -726,8 +738,7 @@ class Journey:
         run.replies.append(row)
         await self.db.flush()
         if outcome == "retry":
-            out = reply_out(row, previous, run)
-            out.reprompt = (LAST_TRY_TEXT if attempt == MAX_TRIES - 1 else RETRY_TEXT).format(name=m.character_name)
+            out = reply_out(row, previous, run, m.character_name)
             out.mistakes_count = 1 + len(result.more_fixes)
         else:
             await self._advance(m, run)

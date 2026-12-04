@@ -133,7 +133,7 @@ def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
     ]
     corrected = "Don’t worry, she will settle quickly. She has her favourite toy."
     assert feedback["corrected"] == corrected and tries[2]["answer"] == corrected  # type: ignore[index]
-    assert tries[2]["reprompt"] == "Let's keep going. Here is one way to say it:"
+    assert tries[2]["reprompt"] == "Let’s keep going. Here is one way to say it:"
 
     # Every corrected line can be heard.
     for text in ("She has her favourite toy.", corrected):

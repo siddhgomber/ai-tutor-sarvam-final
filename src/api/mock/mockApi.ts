@@ -244,7 +244,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       // Her current line after a slip: the hints she revealed and how many more she may (for a resume).
       replies: run.replies.map((r) =>
         r.turnId === current && r.outcome === 'retry'
-          ? { ...r, hintsUsed: run.hintsUsed, hintsAvailable: hintsAllowed(run.responseLevel), hints: revealed(run) }
+          ? { ...r, reprompt: (r.attempt === MAX_TRIES - 1 ? LAST_TRY_TEXT : RETRY_TEXT)(m.character.name), hintsUsed: run.hintsUsed, hintsAvailable: hintsAllowed(run.responseLevel), hints: revealed(run) }
           : r,
       ),
       completed: run.completed,

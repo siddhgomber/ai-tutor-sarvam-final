@@ -85,7 +85,7 @@ def test_three_tries_then_the_answer_and_the_conversation_moves_on(learner: Test
     assert [t["outcome"] for t in tries] == ["retry", "retry", "moved_on"]
     assert tries[1]["reprompt"].startswith("So close! One more try") and tries[1]["triesLeft"] == 1
     last = tries[2]
-    assert last["reprompt"] == "Let's keep going. Here is one way to say it:"
+    assert last["reprompt"] == "Let’s keep going. Here is one way to say it:"
     assert last["answer"] == "Good morning. Don’t worry, she will settle quickly."
     assert last["feedback"]["fix"] == {"wrong": "settle", "better": "Don’t worry, she will settle quickly."}
     assert last["followUp"] and last["spoken"] is None and last["run"]["turnIndex"] == 1
@@ -113,6 +113,7 @@ def test_hints_follow_responselevel_and_the_answer_costs_once(learner: TestClien
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     saved = run["replies"][0]
     assert saved["outcome"] == "retry" and saved["hintsUsed"] == 3 and len(saved["hints"]) == 3
+    assert saved["reprompt"] == "Almost! Have another go at your reply to Ria’s mother."
 
     off = reply(learner, "morning-greeting", "mg-1", "Tell me a joke about cricket please").json()  # 4 → 3
     assert off["outcome"] == "redirect"
@@ -144,7 +145,7 @@ def test_responselevel_rises_and_falls_and_stays_hidden(learner: TestClient) -> 
 def test_off_topic_is_redirected_and_counts_against_the_level(learner: TestClient) -> None:
     learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
     r = reply(learner, "morning-greeting", "mg-1", "Tell me a joke about cricket please").json()
-    assert r["outcome"] == "redirect" and r["id"] is None and r["reprompt"].startswith("Oops, let's stay")
+    assert r["outcome"] == "redirect" and r["id"] is None and r["reprompt"].startswith("Oops, let’s stay")
     assert r["run"]["turnIndex"] == 0 and r["run"]["replies"] == []  # never stored as a try
     slip = reply(learner, "morning-greeting", "mg-1", SLIP).json()
     assert slip["attempt"] == 1 and slip["hintsAvailable"] == 3  # 5 → 4 (redirect) → 3 (slip): (10 - 3) // 2
