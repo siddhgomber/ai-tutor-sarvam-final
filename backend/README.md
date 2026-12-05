@@ -93,7 +93,7 @@ Or just run `python run.py` from the repo root.
 | `OPENAI_EVAL_MODEL` | `gpt-6-luna` | a comma-separated chain tried in order |
 | `OPENAI_TIMEOUT_SECONDS` / `OPENAI_MODERATION_MODEL` | 25 / `omni-moderation-latest` | moderation runs alongside each check (`""` = off) |
 | `SARVAM_API_KEY` | | **secret.** Saaras v4 and Bulbul v4 Flash |
-| `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `verbatim` | verbatim keeps her fillers and real mistakes |
+| `SARVAM_STT_MODEL` | `saaras:v4` | always run in `verbatim` mode (not a setting): her exact words, never autocorrected |
 | `SARVAM_TTS_MODEL` / `VOICE_PACE` | `bulbul:v4-flash` / 1.0 | |
 | `LIVE_LISTEN` / `VOICE_ENABLED` | `true` / `true` | realtime listening / Bulbul voice (else upload + browser voice) |
 | `PARENT_VOICE` / `PARENT_VOICE_MALE` / `COACH_VOICE` | `roopa_en_conversational` / `dev_en_conversational` / `ritu_en_edtech` | Bulbul v4 Flash speakers. A parent whose name or role says father, dad, uncle, grandfather or "Mr." uses `PARENT_VOICE_MALE`. |

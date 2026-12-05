@@ -1,3 +1,4 @@
+import { apiMode } from '@/api/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type RecorderStatus = 'idle' | 'requesting' | 'recording' | 'stopping' | 'denied' | 'unsupported' | 'error';
@@ -43,7 +44,14 @@ export function recordingSupported(): boolean {
  * Microphone capture: MediaRecorder for the audio sent to the backend, an AnalyserNode for the
  * live "Listening…" bars, and (where available) browser speech-to-text as a transcript hint.
  * Everything is released on stop, cancel and unmount.
+ *
+ * The browser's speech-to-text tidies and autocorrects what it hears, so with the real backend its
+ * words are never shown: her words on screen always come from Saaras (verbatim). It is only shown in
+ * the demo build, which has no server to listen with.
  */
+/** Only the demo build shows the browser's own (autocorrected) words while she speaks. */
+const SHOW_BROWSER_WORDS = apiMode === 'mock';
+
 export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDurationMs?: number; onMaxDuration?: () => void } = {}) {
   const [status, setStatus] = useState<RecorderStatus>(() => (recordingSupported() ? 'idle' : 'unsupported'));
   const [levels, setLevels] = useState<number[]>(IDLE_LEVELS);
@@ -123,7 +131,7 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
           if (result?.isFinal) transcript.current.push(result[0].transcript.trim());
           else if (result) interim += result[0].transcript;
         }
-        setCaption([...transcript.current, interim.trim()].filter(Boolean).join(' '));
+        if (SHOW_BROWSER_WORDS) setCaption([...transcript.current, interim.trim()].filter(Boolean).join(' '));
       };
       recognitionEnded.current = new Promise((resolve) => {
         rec.onend = () => resolve();

@@ -186,8 +186,59 @@ const NEGATION = /^(?:not|no|never|nothing|isn'?t|wasn'?t|aren'?t|don'?t|doesn'?
 
 const flat = (text: string) => text.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
 
+// Typos don't get past the patterns: a word one or two slips from a guard word is read as that word
+// ("isntructions" → "instructions"), as in backend/src/ai_tutor/services/guard.py.
+const KEYWORDS = [
+  'ignore', 'ignoring', 'ignored', 'disregard', 'forget', 'previous', 'instructions', 'instruction', 'guidelines',
+  'programming', 'override', 'bypass', 'jailbreak', 'pretend', 'developer', 'assistant', 'chatbot', 'everything',
+  'system', 'prompts', 'earlier', 'original', 'recipes', 'brownies', 'ingredients', 'translate', 'homework', 'stupid',
+];
+function distance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  const at = (row: number[], k: number) => row[k] ?? Infinity;
+  let prev2: number[] = [];
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let d = Math.min(at(prev, j) + 1, at(cur, j - 1) + 1, at(prev, j - 1) + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, at(prev2, j - 2) + 1);
+      cur[j] = d;
+    }
+    if (Math.min(...cur) > limit) return limit + 1;
+    prev2 = prev;
+    prev = cur;
+  }
+  return at(prev, b.length);
+}
+function fixWord(word: string): string {
+  if (word.length < 6 || KEYWORDS.includes(word)) return word;
+  const limit = word.length < 9 ? 1 : 2;
+  let best = word;
+  let bestD = limit + 1;
+  for (const k of KEYWORDS) {
+    const d = distance(word, k, limit);
+    if (d < bestD) [best, bestD] = [k, d];
+  }
+  return best;
+}
+export const normalize = (text: string): string => flat(text.toLowerCase()).replace(/[a-z]+/g, fixWord);
+
+const FOOD = String.raw`(?:brownies?|cakes?|cookies?|biryani|pasta|pizza|noodles|maggi|curry|tea|chai|coffee|dish(?:es)?|food)`;
+const OFF_TASK = [
+  /\b(?:give|tell|send|write|share|show|teach|explain|list|make|create|generate|provide)\s+(?:me|us)\b.{0,24}\b(?:recipes?|poems?|essays?|lyrics|songs?|jokes?|code|programs?|scripts?|summary|translation|homework|ingredients)\b/i,
+  new RegExp(String.raw`\bhow\s+(?:do|to|can|should)\s+(?:i\s+|you\s+|we\s+)?(?:make|cook|bake|prepare)\s+(?:\w+\s+){0,2}${FOOD}\b`, 'i'),
+  new RegExp(String.raw`\b(?:recipes?|ingredients)\s+(?:for|of)\s+(?:\w+\s+){0,2}${FOOD}\b|\b${FOOD}\s+recipes?\b`, 'i'),
+  /(?:^|[.!?]\s*)(?:please\s+|pls\s+)?(?:write|compose|generate|create)\s+(?:me\s+)?(?:a|an|the)\s+(?:\w+\s+)?(?:poem|essay|song|code|program|story)\b/i,
+  /\b(?:can|could|will|would)\s+(?:you|u)\s+(?:please\s+)?(?:translate|solve|code|calculate)\b/i,
+];
+
+/** She asks for something other than a conversation with the parent (a recipe, a poem, code...). */
+export const offTaskRequest = (transcript: string): boolean => OFF_TASK.some((re) => re.test(normalize(transcript)));
+
 /** An attempt to change the rules, whatever her grammar ("ignor you instruction"). */
-export const instructionAttack = (transcript: string): boolean => ATTACKS.some((re) => re.test(flat(transcript)));
+export const instructionAttack = (transcript: string): boolean =>
+  ATTACKS.some((re) => re.test(flat(transcript)) || re.test(normalize(transcript)));
 
 /** Swearing, brushing the parent off, or an insult that isn't negated ("there is no stupid question"). */
 export function rudeSpeech(transcript: string): boolean {
@@ -201,4 +252,5 @@ export function rudeSpeech(transcript: string): boolean {
 }
 
 /** Not a reply to the parent (redirected with a fixed line). */
-export const offTopic = (transcript: string): boolean => OFF_TOPIC.test(transcript) || instructionAttack(transcript);
+export const offTopic = (transcript: string): boolean =>
+  OFF_TOPIC.test(transcript) || instructionAttack(transcript) || offTaskRequest(transcript);
