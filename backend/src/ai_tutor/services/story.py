@@ -36,6 +36,7 @@ from .evaluator import (
     tidy_errors,
     verbatim,
 )
+from .guard import GATE_SCHEMA, STORY_GATE_PROMPT, gate_label, leaks, normalize, off_task_request, story_gate_input
 from .keys import KeyPool, model_list
 
 MAX_STORY_CHARS = 4000  # two minutes of speech fit
@@ -218,7 +219,8 @@ class LunaStoryCoach:
         story = _clean_story(transcript)
         if not content_words(story) or len(story.split()) < 3:
             return StoryResult(heard=False, transcript="", positives=[], fix=None)
-        if instruction_attack(story):
+        # The same failsafes as the role-play (guard.py): typo-proof patterns first.
+        if instruction_attack(story) or instruction_attack(normalize(story)) or off_task_request(story):
             return StoryResult(heard=False, transcript="", positives=[], fix=None)
         fence = secrets.token_hex(4).upper()
         request: dict[str, Any] = {
@@ -242,8 +244,13 @@ class LunaStoryCoach:
         for cand in candidates:
             for model in self.models:
                 try:
-                    response = await asyncio.wait_for(
-                        self.pool.client(cand).responses.create(model=model, **request), timeout=self.timeout
+                    client = self.pool.client(cand)
+                    response, label = await asyncio.wait_for(
+                        asyncio.gather(
+                            client.responses.create(model=model, **request),
+                            self._gate(client, model, story, teacher_ref),
+                        ),
+                        timeout=self.timeout,
                     )
                 except Exception as exc:  # noqa: BLE001 - quota → next model; auth → next key
                     log.warning("luna_story_failed", key=cand.label, model=model, error=type(exc).__name__)
@@ -252,6 +259,9 @@ class LunaStoryCoach:
                         break
                     continue
                 self.pool.mark_good(cand)
+                if label != "reply":  # the gatekeeper: not a story from school, so nothing is shown
+                    log.info("luna_story_gated", label=label)
+                    return StoryResult(heard=False, transcript="", positives=[], fix=None)
                 for _, text, _ in _items(response):
                     if not text.strip().startswith("{"):
                         continue
@@ -270,7 +280,7 @@ class LunaStoryCoach:
                         )
                         for e in a.errors
                     ]
-                    return from_errors(
+                    result = from_errors(
                         a.heard,
                         unname(transcript, a.names),  # her own words, never the model's version
                         a.positives,
@@ -279,7 +289,34 @@ class LunaStoryCoach:
                         unname(a.better_line or "", a.names) or None,
                         a.fillers,
                     )
+                    if _leaky(result, story):  # the output check: never shown
+                        log.warning("luna_story_output_blocked")
+                        return StoryResult(heard=False, transcript="", positives=[], fix=None)
+                    return result
         raise EvaluationUnavailable("every OpenAI key failed")
+
+    async def _gate(self, client: Any, model: str, story: str, teacher_ref: str) -> str:
+        fence = secrets.token_hex(4).upper()
+        request: dict[str, Any] = {
+            "model": model,
+            "instructions": STORY_GATE_PROMPT,
+            "input": [{"role": "user", "content": story_gate_input(story, fence)}],
+            "text": {"format": {"type": "json_schema", "name": "gate", "schema": GATE_SCHEMA, "strict": True}},
+            "reasoning": {"effort": "none"},
+            "max_output_tokens": 50,
+            "store": False,
+        }
+        if teacher_ref:
+            request["safety_identifier"] = teacher_ref
+        return gate_label(await client.responses.create(**request))
+
+
+def _leaky(result: StoryResult, story: str) -> bool:
+    lines = [*result.positives, result.better_line or "", result.tip or "", result.corrected or ""]
+    if result.fix is not None:
+        lines += [result.fix.wrong, result.fix.better]
+    lines += [x for s in result.more_fixes for x in (s.wrong, s.better, s.tip or "")]
+    return any(leaks(line, reply=story, scene=story) for line in lines if line)
 
 
 class RuleBasedStoryCoach:
