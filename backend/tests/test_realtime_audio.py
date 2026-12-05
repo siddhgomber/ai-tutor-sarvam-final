@@ -613,14 +613,21 @@ def response(text: str, phase: str = "final_answer") -> object:
 
 
 class FakeOpenAI:
-    def __init__(self, replies: dict[str, Any], flagged: bool = False) -> None:
+    def __init__(self, replies: dict[str, Any], flagged: bool = False, gate: Any = "reply") -> None:
         self.replies = replies  # model → response object or exception
-        self.requests: list[dict[str, Any]] = []
+        self.requests: list[dict[str, Any]] = []  # the checker's own calls
+        self.gate_requests: list[dict[str, Any]] = []  # the gatekeeper's (guard.py, layer 2)
+        self.gate = gate  # its label, or an exception
         self.flagged = flagged
         self.responses = SimpleNamespace(create=self._create)
         self.moderations = SimpleNamespace(create=self._moderate)
 
     async def _create(self, **request: Any) -> object:
+        if request["text"]["format"]["name"] == "gate":
+            self.gate_requests.append(request)
+            if isinstance(self.gate, Exception):
+                raise self.gate
+            return response(json.dumps({"label": self.gate}))
         self.requests.append(request)
         reply = self.replies[request["model"]]
         if isinstance(reply, Exception):
