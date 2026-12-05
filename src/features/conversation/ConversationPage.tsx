@@ -1,24 +1,23 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useParams } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { useBack } from '@/hooks/useBack';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { ApiError } from '@/api/types';
-import type { Moment, Reply, Run } from '@/types/tutor';
+import type { Moment, Reply, Run, Turn } from '@/types/tutor';
 import type { RecorderStatus } from '@/hooks/useRecorder';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
 import { BottomSheet } from '@/components/ui/Controls';
-import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, WifiOffIcon } from '@/components/ui/Icons';
+import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, SendIcon, WifiOffIcon } from '@/components/ui/Icons';
 import { Pill } from '@/components/ui/Pill';
 import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
 import { CorrectionCard, LiveBubble, ParentBubble, UserBubble, WellSaidSheet } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
-import { RetryCard } from './RetryCard';
 import { lookFor, sceneFor } from './portraitLook';
 import { parentLineAt, useConversation, type ConversationPhase } from './useConversation';
 
@@ -41,10 +40,11 @@ function useOnline(): boolean {
 
 /**
  * The role-play: the conversation so far (the chat is open by default; "Hide chat" shows the parent's
- * picture and the scene instead), "Your turn" with a few words to start from, one big mic. A reply with
- * a slip gets a text reprompt and hints she can reveal, and she says it again (up to three tries); a
- * rude reply is asked to speak with compassion; a right reply gets "Well said!" (on screen: VANI is text
- * only), then Continue, and the parent answers aloud.
+ * picture and the scene instead), "Your turn" with a hint (a few words to start from, behind a tap), one
+ * big mic. The recording stops when she taps Stop or after 5 s of quiet; her words come back exactly as
+ * heard, she can fix anything misheard, and sends them. Each line is answered once: a right reply gets
+ * "Well said!" (on screen: VANI is text only); a reply with a slip is shown corrected straight away and
+ * the parent asks one more question (up to 15 lines). A rude reply is asked to speak with compassion.
  */
 export default function ConversationPage() {
   const { momentId = '' } = useParams();
@@ -66,16 +66,15 @@ export default function ConversationPage() {
   }
 
   const { moment, run, turn, phase } = c;
-  const total = run.turnIds.length;
+  const total = c.totalLines || run.turnIds.length;
   const position = run.turnIndex + 1;
   const offline = !online || isNetwork(c.actionError);
   const micOff = c.micStatus === 'denied';
   const waiting = phase === 'turn' || phase === 'not-heard' || phase === 'redirect' || phase === 'requesting';
-  const retrying = phase === 'retry' || (phase === 'requesting' && c.reply?.outcome === 'retry');
   const responseLabel = t.conversation.responseOf(position, total);
   const showStage = !chat && phase !== 'feedback';
   // A clean reply (S12): "Well said!" comes up as a sheet over the bottom of the conversation.
-  const wellSaid = phase === 'feedback' && !c.isBaseline && Boolean(c.reply) && !c.reply?.feedback.fix && c.reply?.outcome !== 'moved_on';
+  const wellSaid = phase === 'feedback' && !c.isBaseline && Boolean(c.reply) && !c.reply?.feedback.fix && c.reply?.outcome !== 'corrected';
   const askLeave = () => (run.turnIndex > 0 || run.replies.length > 0 || phase !== 'turn' ? setLeaving(true) : back());
 
   return (
@@ -125,7 +124,7 @@ export default function ConversationPage() {
           <ProgressBar value={position} max={total} label={responseLabel} className="mt-[8.2px] h-[5px] bg-edge" />
         </div>
 
-        <Talk dep={`${run.turnIndex}:${phase}:${c.caption}:${chat}:${c.reply?.attempt ?? 0}:${c.hints.length}`}>
+        <Talk dep={`${run.turnIndex}:${phase}:${c.caption}:${chat}:${c.reply?.attempt ?? 0}`}>
           {showStage && !wide && (
             <div>
             <AvatarStage
@@ -148,6 +147,7 @@ export default function ConversationPage() {
 
           <Transcript
             moment={moment}
+            turns={c.turns}
             run={run}
             phase={phase}
             reply={c.reply}
@@ -158,22 +158,29 @@ export default function ConversationPage() {
           />
 
           {phase === 'listening' && (
-            <p className="mt-[1.6px] mr-[4.6px] flex items-center justify-end gap-[6px] text-[13.4px] leading-5 font-semibold text-stop" role="status">
-              <span className="size-[8px] animate-pulse rounded-full bg-stop" aria-hidden="true" />
-              {t.conversation.recordingTitle} · {t.conversation.recordingSub}
+            <div className="mt-[1.6px] mr-[4.6px] flex flex-col items-end gap-[2px]" role="status">
+              <p className="flex items-center gap-[6px] text-[13.4px] leading-5 font-semibold text-stop">
+                <span className="size-[8px] animate-pulse rounded-full bg-stop" aria-hidden="true" />
+                {t.conversation.recordingTitle} · {t.conversation.recordingSub}
+              </p>
+              <p className="text-right text-[14px] leading-5 font-bold text-ink">{t.conversation.tapStopWhenDone}</p>
+            </div>
+          )}
+          {(phase === 'hearing' || phase === 'checking') && (
+            <p className="sr-only" role="status">
+              {phase === 'hearing' ? t.conversation.hearing : t.conversation.checking}
             </p>
           )}
-          {phase === 'checking' && <p className="sr-only" role="status">{t.conversation.checking}</p>}
 
-          {retrying && c.reply && (
+          {phase === 'review' && c.heard && (
             <div className="mt-[11.5px]">
-              <RetryCard key={`${c.reply.turnId}:${c.reply.attempt}`} reply={c.reply} hints={c.hints} hintsAvailable={c.hintsAvailable} onHint={c.nextHint} busy={c.hintBusy} error={c.hintError} />
+              <ReviewCard key={c.heard.heardToken} draft={c.draft} onChange={c.setDraft} edited={c.edited} />
             </div>
           )}
 
           {phase === 'feedback' && c.reply && !c.isBaseline && !wellSaid && (
             <div className="mt-[11.5px] flex flex-col gap-[11.5px]">
-              {c.reply.outcome === 'moved_on' && c.reply.answer && <MovedOn reply={c.reply} />}
+              {c.reply.outcome === 'corrected' && c.reply.answer && <Corrected reply={c.reply} name={moment.character.name} />}
               <CorrectionCard reply={c.reply} />
             </div>
           )}
@@ -287,6 +294,7 @@ function MicOffCard({ onRetry }: { onRetry: () => void }) {
 
 function Transcript({
   moment,
+  turns,
   run,
   phase,
   reply,
@@ -296,6 +304,8 @@ function Transcript({
   baseline,
 }: {
   moment: Moment;
+  /** This run's lines in order, the parent's extra questions included. */
+  turns: Turn[];
   run: Run;
   phase: ConversationPhase;
   reply: Reply | null;
@@ -305,15 +315,12 @@ function Transcript({
   chat: boolean;
   baseline: boolean;
 }) {
-  const items = run.turnIds
-    .slice(0, run.turnIndex + 1)
-    .map((id) => moment.turns.find((x) => x.id === id))
-    .filter((x): x is Moment['turns'][number] => Boolean(x));
+  const items = turns.slice(0, run.turnIndex + 1);
   const plain = (r: Reply): Reply => ({ ...r, feedback: { ...r.feedback, fix: null, moreFixes: [] } });
   const lineOf = (turnId: string, scripted: string) => parentLineAt(run, run.turnIds.indexOf(turnId), scripted);
   const shown = all && phase !== 'feedback' ? items : items.slice(-1);
   // While she speaks (and while VANI reads it) the parent's face steps aside for her words.
-  const speaking = !chat && (phase === 'listening' || phase === 'checking');
+  const speaking = !chat && (phase === 'listening' || phase === 'hearing' || phase === 'review' || phase === 'checking');
 
   return (
     <ol aria-label={t.conversation.chatLabel} className={cn('flex flex-col', chat ? 'mt-[14px] gap-[11px]' : 'mt-[15.5px] gap-[9.2px]')}>
@@ -325,9 +332,9 @@ function Transcript({
         );
         if (!isCurrent) return [parent, past ? <UserBubble key={`${turn.id}-r`} reply={baseline ? plain(past) : past} showCorrection={!baseline} /> : null];
         let mine: ReactNode = null;
-        if (phase === 'listening' || phase === 'checking') {
+        if (phase === 'listening' || phase === 'hearing') {
           mine = <LiveBubble key={`${turn.id}-live`} text={caption} active={phase === 'listening'} />;
-        } else if ((phase === 'feedback' || phase === 'retry' || phase === 'redirect') && reply) {
+        } else if ((phase === 'feedback' || phase === 'redirect' || phase === 'checking') && reply) {
           // The verdict card (or the reprompt) sits right under her words.
           mine = <UserBubble key={`${turn.id}-now-${reply.attempt}`} reply={baseline ? plain(reply) : reply} showCorrection={false} />;
         }
@@ -337,12 +344,54 @@ function Transcript({
   );
 }
 
-/** After three tries: "Let's keep going. Here is one way to say it:" and her reply, put right. */
-function MovedOn({ reply }: { reply: Reply }) {
+/**
+ * Her words exactly as heard, before they are checked: she can fix anything that was misheard, then
+ * send them (or record again). The check is on exactly these words.
+ */
+function ReviewCard({ draft, onChange, edited }: { draft: string; onChange: (text: string) => void; edited: boolean }) {
+  const id = useId();
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Screen-reader and keyboard users land on her words (no keyboard pops up on phones).
+    if (document.activeElement === document.body || document.activeElement === null) card.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <section aria-label={t.conversation.movedOnTitle} className="animate-rise rounded-[18px] bg-aqua px-[13.7px] pt-[11px] pb-[13.5px]">
-      <h2 className="text-[14.3px] leading-6 font-semibold text-ink-2">{reply.reprompt ?? t.conversation.movedOnTitle}</h2>
+    <section ref={card} tabIndex={-1} aria-labelledby={`${id}-t`} className="animate-rise rounded-[18px] border-[1.5px] border-action bg-surface px-[15px] pt-[12.5px] pb-[14px]">
+      <h2 id={`${id}-t`} className="text-[17.1px] leading-6 font-bold text-ink">
+        {t.conversation.reviewTitle}
+      </h2>
+      <p className="mt-[2px] text-[14px] leading-5 text-ink-2">{t.conversation.reviewSub}</p>
+      <label htmlFor={id} className="sr-only">
+        {t.conversation.reviewLabel}
+      </label>
+      <textarea
+        id={id}
+        value={draft}
+        onChange={(e) => onChange(e.target.value)}
+        rows={3}
+        maxLength={2000}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="sentences"
+        className="mt-[10px] block w-full resize-y rounded-[12px] border-[1.5px] border-edge bg-me px-[12px] py-[9px] text-[17px] leading-6 text-ink focus:border-action focus:outline-none"
+      />
+      {edited && <p className="mt-[6px] text-[13.4px] leading-5 font-semibold text-ink-2">{t.conversation.editedNote}</p>}
+      {!draft.trim() && (
+        <p role="alert" className="mt-[6px] text-[13.4px] leading-5 font-semibold text-stop">
+          {t.conversation.reviewEmpty}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** A slip: "Here’s your reply, corrected:" straight away, and the conversation goes on with it. */
+function Corrected({ reply, name }: { reply: Reply; name: string }) {
+  return (
+    <section aria-label={t.conversation.correctedTitle} className="animate-rise rounded-[18px] bg-aqua px-[13.7px] pt-[11px] pb-[13.5px]">
+      <h2 className="text-[14.3px] leading-6 font-semibold text-ink-2">{t.conversation.correctedTitle}</h2>
       <p className="mt-[0.5px] text-[16.4px] leading-[23.1px] font-bold text-ink">“{reply.answer}”</p>
+      <p className="mt-[6px] text-[14px] leading-5 text-ink-2">{reply.addedLine ? t.conversation.extraQuestion(name) : t.conversation.goesOnCorrected}</p>
     </section>
   );
 }
@@ -384,7 +433,7 @@ function Footer({ c, offline, micOff }: { c: Conversation; offline: boolean; mic
   const { phase } = c;
   const requesting = phase === 'requesting';
   const micRef = useRef<HTMLButtonElement>(null);
-  const micReady = (phase === 'turn' || phase === 'retry' || phase === 'redirect') && !c.speakingParent && !offline && !micOff;
+  const micReady = (phase === 'turn' || phase === 'redirect' || phase === 'not-heard') && !c.speakingParent && !offline && !micOff;
   useEffect(() => {
     if (!micReady || !micFocusPending) return;
     micFocusPending = false;
@@ -417,8 +466,15 @@ function Footer({ c, offline, micOff }: { c: Conversation; offline: boolean; mic
       </footer>
     );
   } else if (phase === 'listening') {
-    title = t.conversation.speakPace;
-    sub = t.conversation.speakPaceSub;
+    // The whole time she speaks: tap Stop when done (it also stops by itself after 5 s of quiet).
+    title = t.conversation.tapStopWhenDone;
+    sub = c.quietLeft !== null ? (
+      <span role="status" className="font-bold text-ink">
+        {t.conversation.autoStopIn(c.quietLeft)}
+      </span>
+    ) : (
+      t.conversation.autoStopNote
+    );
     main = (
       <BigMic label={t.conversation.stopRecording} onClick={() => void c.stopRecording()}>
         <span className="size-[24px] rounded-[5px] bg-surface" aria-hidden="true" />
@@ -430,9 +486,28 @@ function Footer({ c, offline, micOff }: { c: Conversation; offline: boolean; mic
         {t.conversation.startOver}
       </button>
     );
-  } else if (phase === 'checking') {
+  } else if (phase === 'review') {
+    title = null;
+    main = (
+      <button
+        type="button"
+        onClick={c.sendReply}
+        disabled={!c.draft.trim()}
+        className="flex h-[55.4px] min-w-[164.6px] items-center justify-center gap-[10px] rounded-full bg-action px-[26px] text-[18px] font-bold text-on-action hover:bg-action-strong disabled:opacity-50"
+      >
+        <SendIcon size={18} strokeWidth={2.6} />
+        {t.conversation.sendReply}
+      </button>
+    );
+    extra = (
+      <button type="button" className="mt-[5px] mb-[4.6px] inline-flex h-[24px] items-center gap-[9px] rounded-full text-[16.4px] font-bold text-action hover:underline" onClick={() => void c.startRecording()}>
+        <RetryIcon size={16} strokeWidth={2.6} />
+        {t.conversation.recordAgain}
+      </button>
+    );
+  } else if (phase === 'hearing' || phase === 'checking') {
     title = t.conversation.oneMoment;
-    sub = t.conversation.readingYou;
+    sub = phase === 'hearing' ? t.conversation.hearingSub : t.conversation.readingYou;
     main = (
       <BigMic label={t.conversation.checking} disabled tone="idle">
         {MIC}
@@ -461,7 +536,7 @@ function Footer({ c, offline, micOff }: { c: Conversation; offline: boolean; mic
       </BigMic>
     );
   } else {
-    const again = phase === 'retry' || phase === 'redirect' || (requesting && Boolean(c.reply));
+    const again = phase === 'redirect' || (requesting && Boolean(c.reply));
     title = again ? t.conversation.sayItOnceMore : t.conversation.tapToSpeak;
     sub = requesting
       ? t.conversation.waitingForMic
@@ -519,14 +594,16 @@ function MicMessage({ status }: { status: RecorderStatus }) {
 /** Screen-reader announcements for phase changes. */
 function Announcer({ phase, reply }: { phase: ConversationPhase; reply: Reply | null }) {
   let message = '';
-  if (phase === 'listening') message = t.conversation.listening;
+  if (phase === 'listening') message = `${t.conversation.listening} ${t.conversation.tapStopWhenDone}`;
+  else if (phase === 'hearing') message = t.conversation.hearing;
+  else if (phase === 'review') message = t.conversation.reviewTitle;
   else if (phase === 'checking') message = t.conversation.checking;
   else if (phase === 'not-heard') message = t.conversation.notHeardTitle;
-  else if ((phase === 'retry' || phase === 'redirect') && reply?.reprompt) message = reply.reprompt;
+  else if (phase === 'redirect' && reply?.reprompt) message = reply.reprompt;
   else if (phase === 'feedback' && reply) {
     const fix = reply.feedback.fix;
-    const movedOn = reply.reprompt && reply.answer ? `${reply.reprompt} ${reply.answer}` : null;
-    message = [movedOn, ...reply.feedback.positives, fix ? `${t.conversation.grammarFix}: ${fix.better}` : t.conversation.wellSaidTitle]
+    const corrected = reply.outcome === 'corrected' && reply.answer ? `${t.conversation.correctedTitle} ${reply.answer}` : null;
+    message = [corrected, ...reply.feedback.positives, fix ? `${t.conversation.grammarFix}: ${fix.better}` : t.conversation.wellSaidTitle]
       .filter(Boolean)
       .map((x) => String(x).replace(/[.!?:]+$/, ''))
       .join('. ');

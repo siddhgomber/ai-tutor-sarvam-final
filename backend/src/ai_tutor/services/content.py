@@ -156,18 +156,20 @@ def to_public(m: Moment) -> MomentOut:
             name=m.character_name, role=m.character_role, initials=m.character_initials, poster_url=m.poster_url
         ),
         lesson=Lesson.model_validate(m.lesson) if m.lesson else None,
-        turns=[
-            TurnOut(
-                id=t.id,
-                parent_line=t.parent_line,
-                hint=SentenceHint(kind="sentence", text=t.hint_text or "", starters=t.hint_options or None)
-                if t.hint_kind == "sentence"
-                else StartersHint(kind="starters", options=t.hint_options or [""]),
-                video_url=t.video_url,
-                mood=mood_for(t.min_level),
-            )
-            for t in m.turns
-        ],
+        turns=[public_turn(t) for t in m.turns],
+    )
+
+
+def public_turn(t: Turn) -> TurnOut:
+    """A line as learners see it (a lesson's line, or an extra question the parent asked in a run)."""
+    return TurnOut(
+        id=t.id,
+        parent_line=t.parent_line,
+        hint=SentenceHint(kind="sentence", text=t.hint_text or "", starters=t.hint_options or None)
+        if t.hint_kind == "sentence"
+        else StartersHint(kind="starters", options=t.hint_options or [""]),
+        video_url=t.video_url,
+        mood=mood_for(t.min_level),
     )
 
 

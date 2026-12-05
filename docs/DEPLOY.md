@@ -144,9 +144,10 @@ Run **one** app container. Rate limits and the realtime sockets live in memory.
       edited by hand shows "This link has expired".
 - [ ] `docker compose exec app python -m ai_tutor audio-check` (or the service shell) runs Bulbul,
       Saaras and GPT-6 Luna end to end with the production keys.
-- [ ] One full practice in Chrome on an Android phone: microphone prompt, a reply with a slip (the
-      reprompt and a hint), a right reply ("Well said!" on screen and the parent's answer aloud), summary. Reload
-      mid-line: it picks up where it was.
+- [ ] One full practice in Chrome on an Android phone: microphone prompt, "tap Stop" while speaking
+      (and the auto-stop after 5 s of quiet), her words to check and edit before sending, a reply with a
+      slip (corrected straight away, then the parent's extra question), a right reply ("Well said!" on
+      screen and the parent's answer aloud), summary. Reload mid-line: it picks up where it was.
 - [ ] Console: you can sign in, see the learner, download a backup. Bootstrap variables removed.
 - [ ] Buddy's World generates links on its server (not in the app) and opens them in a WebView
       with microphone permission.

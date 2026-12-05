@@ -149,15 +149,17 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TS, default=utcnow, onupdate=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
-    # RESPONSELEVEL: internal, 0-10, starts at 5 for every run (it resets per lesson); never shown.
+    # No longer used (retries and hints are gone); kept so older databases need no change.
     response_level: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
-    # The current line: hints revealed so far, and whether she has already needed the answer.
     hints_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     answer_shown: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     redirects: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # replies not to the parent
     # The latest result (any outcome), so a resent reply (same reply id) gets it back, never checked twice.
     last_reply_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Extra lines added during the run: after a reply with a slip the parent asks one more question
+    # ({"id", "after", "parent_line", "starters"}), up to MAX_RESPONSES lines in all (programme.run_turns).
+    extra_lines: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
 
     learner: Mapped[Learner] = relationship(back_populates="runs")
     replies: Mapped[list[Reply]] = relationship(
@@ -198,19 +200,19 @@ class Reply(Base):
     corrected: Mapped[str | None] = mapped_column(Text, nullable=True)
     # The app's id for this reply (a UUID): a resend returns the stored result instead of a second check.
     reply_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)  # retry | next | moved_on
+    outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)  # next | corrected (older: retry, moved_on)
     hints: Mapped[list[str] | None] = mapped_column(JSON, default=list)  # three hints for this try (retry)
-    answer: Mapped[str | None] = mapped_column(Text, nullable=True)  # her reply, every slip fixed (hint 4)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)  # her reply, every slip fixed (shown after a slip)
     spoken: Mapped[str | None] = mapped_column(Text, nullable=True)  # unused: VANI is text only (old rows only)
     follow_up: Mapped[str | None] = mapped_column(Text, nullable=True)  # the parent's next line, said aloud
-    level: Mapped[int | None] = mapped_column(Integer, nullable=True)  # RESPONSELEVEL after this reply
+    level: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no longer used (was RESPONSELEVEL)
 
     run: Mapped[Run] = relationship(back_populates="replies")
 
 
 def shown_reply() -> Any:
-    """Replies whose corrections and lines she has been shown: all but a retry (its slips stay hidden while
-    she finds them with the hints), so nothing from a retry can be voiced or confirmed."""
+    """Replies whose lines she has been shown: all but an older "retry" (from before each line was answered
+    once, when its slips and the parent's line stayed hidden), so nothing from one can be voiced."""
     return or_(Reply.outcome.is_(None), Reply.outcome != "retry")
 
 

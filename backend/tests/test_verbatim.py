@@ -65,13 +65,16 @@ def test_a_reply_is_stored_and_shown_exactly_as_saaras_heard_it(tmp_path) -> Non
         enter(c)
         c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
         files = {"audio": ("reply.webm", b"\x1a\x45\xdf\xa3" + b"0" * 2000, "audio/webm")}
-        r = c.post(
-            "/api/tutor/moments/morning-greeting/replies",
+        h = c.post(
+            "/api/tutor/moments/morning-greeting/listen",
             data={"turn_id": "mg-1", "transcript": "Good morning, she will settle quickly."},  # the browser's guess
             files=files,
             headers=CSRF,
         ).json()
-        assert r["transcript"] == verbatim(heard)  # Saaras' words, not the browser's autocorrected ones
+        assert h["transcript"] == heard  # Saaras' words, not the browser's autocorrected ones
+        body = {"turnId": "mg-1", "transcript": h["transcript"], "heardToken": h["heardToken"]}
+        r = c.post("/api/tutor/moments/morning-greeting/replies", json=body, headers=CSRF).json()
+        assert r["transcript"] == verbatim(heard) and r["typed"] is False
         run = c.get("/api/tutor/moments/morning-greeting/run").json()
         assert run["replies"][0]["transcript"] == verbatim(heard)
 

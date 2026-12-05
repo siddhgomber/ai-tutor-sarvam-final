@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -26,6 +27,7 @@ DAYS_PER_WEEK = 5
 WEEKS = 3
 MAX_LEVEL = 4
 QUICK_LINES = 3  # "Rehearse now" (about 5 minutes)
+MAX_RESPONSES = 15  # lines in one conversation, extra questions included (never more)
 WEEK_TITLES = {1: "Drop-off and pick-up", 2: "Parent meetings", 3: "Worried or upset parents"}
 HOLIDAYS_KEY = "holidays"
 PROFILE_REFRESH = timedelta(days=7)
@@ -121,10 +123,53 @@ async def mark_practised(db: AsyncSession, learner: Learner, today: date) -> Non
 # ---- runs & levels ------------------------------------------------------------------------------
 
 
-def run_turns(m: Moment, run: Run) -> list[Turn]:
-    """The lines of this run: everything up to its level; a quick run keeps the first few."""
+def planned_turns(m: Moment, run: Run) -> list[Turn]:
+    """The lesson's lines for this run: everything up to its level; a quick run keeps the first few."""
     turns = [t for t in m.turns if t.min_level <= run.level] or list(m.turns[:1])
     return turns[:QUICK_LINES] if run.kind == "quick" else turns
+
+
+# The offline demo's reply to an extra question (there is no speech recognition there).
+EXTRA_DEMO_REPLY = "Yes, ma'am. She was happy today, and she played with her friends."
+
+
+def extra_turn(m: Moment, line: dict[str, Any]) -> Turn:
+    """An extra line as a Turn (never stored as one: it lives in run.extra_lines)."""
+    raw = line.get("starters")
+    starters = [str(x) for x in (raw if isinstance(raw, list) else []) if str(x).strip()][:3]
+    return Turn(
+        id=str(line["id"]),
+        moment_id=m.id,
+        position=-1,
+        parent_line=str(line["parent_line"]),
+        hint_kind="starters",
+        hint_text=None,
+        hint_options=starters or ["Yes, ma'am…"],
+        video_url=None,
+        demo_reply=EXTRA_DEMO_REPLY,
+        known_fixes=[],
+        praise=None,
+        min_level=1,
+    )
+
+
+def run_turns(m: Moment, run: Run) -> list[Turn]:
+    """The lines of this run, in order: the planned ones, each followed by any extra questions the parent
+    asked after a reply with a slip. Never more than MAX_RESPONSES."""
+    out: list[Turn] = []
+    extras = list(run.extra_lines or [])
+    for t in planned_turns(m, run):
+        out.append(t)
+        after = t.id
+        while (nxt := next((x for x in extras if x.get("after") == after), None)) is not None:
+            extras.remove(nxt)
+            out.append(extra_turn(m, nxt))
+            after = str(nxt["id"])
+    return out[:MAX_RESPONSES]
+
+
+def can_add_line(m: Moment, run: Run) -> bool:
+    return len(run_turns(m, run)) < MAX_RESPONSES
 
 
 async def profile(db: AsyncSession, learner: Learner) -> LearnerProfile | None:

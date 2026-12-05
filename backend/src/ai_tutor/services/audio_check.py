@@ -3,7 +3,8 @@
 1. Bulbul v4 Flash reads a parent line and a teacher reply (with a slip) aloud.
 2. The teacher reply is streamed, in 40 ms frames like the browser, through Saaras v4 streaming, and the
    time from "Stop" to the final transcript is reported.
-3. GPT-6 Luna checks that transcript: the slips, three hints and the parent's next line.
+3. GPT-6 Luna checks that transcript: the slips, her reply corrected, the parent's
+   extra question and next line.
 Prints timings and the sample lines only (never a key).
 """
 
@@ -29,6 +30,7 @@ CTX = LineContext(
     parent_line=PARENT_LINE,
     model_reply="Don't worry, she will settle in quickly.",
     next_planned_line="Thank you. What will she do first today?",
+    extra_allowed=True,
 )
 
 
@@ -73,8 +75,10 @@ async def run(settings: Settings, save: Path | None = None) -> int:
     print(f"check: {time.perf_counter() - t0:.2f}s, status={result.status}, slips={slips}")
     if result.fix:
         print(f"check: fix {result.fix.wrong!r} → {result.fix.better!r}")
-    for i, hint in enumerate(result.hints, 1):
-        print(f"check: hint {i}: {hint}")
+    if result.answer:
+        print(f"check: corrected: {result.answer!r}")
+    if result.extra_question:
+        print(f"check: extra question: {result.extra_question!r}")
     print(f"check: parent next line: {result.follow_up!r}")
     return 0 if result.heard and result.status == "on_topic" else 2
 

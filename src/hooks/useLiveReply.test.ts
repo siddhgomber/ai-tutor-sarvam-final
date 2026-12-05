@@ -25,7 +25,12 @@ class FakeAudioContext {
   createMediaStreamSource = () => new FakeNode();
   createGain = () => Object.assign(new FakeNode(), { gain: { value: 1 } });
   createAnalyser = () =>
-    Object.assign(new FakeNode(), { fftSize: 64, frequencyBinCount: 32, getByteFrequencyData: vi.fn() });
+    Object.assign(new FakeNode(), {
+      fftSize: 64,
+      frequencyBinCount: 32,
+      getByteFrequencyData: vi.fn(),
+      getByteTimeDomainData: vi.fn((buf: Uint8Array) => buf.fill(128)), // silence
+    });
 }
 
 class FakeSocket {
@@ -58,12 +63,7 @@ class FakeSocket {
 }
 
 const track = { stop: vi.fn() };
-const reply = {
-  turnId: 'mg-1',
-  transcript: 'Don’t worry, she will settle in quickly.',
-  attempt: 1,
-  feedback: { heard: true, positives: ['You sounded warm and kind'], fix: null },
-};
+const heard = { transcript: 'Don’t worry, she will settle in quickly.', heardToken: '1767225600.abc.def' };
 
 beforeEach(() => {
   vi.resetModules();
@@ -82,7 +82,7 @@ async function load() {
 }
 
 describe('useLiveReply', () => {
-  it('streams PCM while speaking and resolves with the checked reply', async () => {
+  it('streams PCM while speaking and resolves with her words exactly as heard', async () => {
     const { useLiveReply, liveReplySupported } = await load();
     expect(liveReplySupported()).toBe(true);
     const { result } = renderHook(() => useLiveReply('morning-greeting'));
@@ -116,11 +116,11 @@ describe('useLiveReply', () => {
     expect(FakeWorkletNode.last.port.postMessage).toHaveBeenCalledWith('flush');
     expect(track.stop).toHaveBeenCalled();
     await act(async () => {
-      ws.server({ type: 'caption', text: reply.transcript });
-      ws.server({ type: 'reply', reply });
-      await expect(finished).resolves.toEqual(reply);
+      ws.server({ type: 'caption', text: heard.transcript });
+      ws.server({ type: 'heard', heard });
+      await expect(finished).resolves.toEqual(heard);
     });
-    expect(result.current.caption).toBe(reply.transcript);
+    expect(result.current.caption).toBe(heard.transcript);
     expect(result.current.status).toBe('idle');
   });
 

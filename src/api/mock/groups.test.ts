@@ -7,13 +7,13 @@ const api = () => createMockApi({ storage: memoryStore(), latencyMs: 0, onboarde
 
 const RIGHT = 'Thank you ma’am, I will check today itself.';
 
-/** Every line right first time; with `retryFirst`, one slip and a second try on line 1. */
-async function playThrough(a: ReturnType<typeof api>, id: string, retryFirst = false) {
+/** Every line right; with `slipFirst`, a slip on line 1 (corrected, then the parent's extra question). */
+async function playThrough(a: ReturnType<typeof api>, id: string, slipFirst = false) {
   let run = await a.startRun(id);
   while (!run.completed) {
     const turnId = run.turnIds[run.turnIndex]!;
-    if (retryFirst && run.turnIndex === 0) await a.submitReply(id, { turnId, audio: null, transcript: 'Don’t worry, she settle quickly.' });
-    run = (await a.submitReply(id, { turnId, audio: null, transcript: RIGHT })).run!;
+    const said = slipFirst && run.turnIndex === 0 ? 'Don’t worry, she settle quickly.' : RIGHT;
+    run = (await a.submitReply(id, { turnId, transcript: said, heardToken: 'mock-heard' })).run!;
   }
 }
 
@@ -67,15 +67,16 @@ describe('groups (mock)', () => {
 });
 
 describe('lines fixed (mock)', () => {
-  it('counts a line she slipped on and then said right', async () => {
+  it('counts a line she slipped on and said right the next time', async () => {
     const a = api();
     expect((await a.getProgress()).trends.linesFixed).toBe(0);
+    await playThrough(a, 'morning-greeting', true);
+    expect((await a.getProgress()).trends.linesFixed).toBe(0);
+    await a.startRun('morning-greeting', { restart: true });
     let run = await a.startRun('morning-greeting');
     const turnId = run.turnIds[0]!;
-    await a.submitReply('morning-greeting', { turnId, audio: null, transcript: 'Don’t worry, she settle quickly.' });
-    const again = await a.submitReply('morning-greeting', { turnId, audio: null, transcript: 'Don’t worry, she will settle in quickly.' });
-    expect(again.improved).toEqual(['will']);
-    run = again.run!;
+    run = (await a.submitReply('morning-greeting', { turnId, transcript: 'Don’t worry, she will settle in quickly.', heardToken: 'mock-heard' })).run!;
+    expect(run.turnIndex).toBe(1);
     expect((await a.getProgress()).trends.linesFixed).toBe(1);
   });
 });

@@ -5,12 +5,12 @@
 A private English speaking coach for EuroKids teachers, inside Buddy's World. Teachers rehearse
 real moments with parents — drop-off, pick-up, parent meetings, worried parents — in a 15-day
 programme: a short Learn step, a voice role-play with an AI parent who answers what she actually
-said, hints when she slips (she tries the line again, up to three times), never a grade, never an
-accent judgement. Only she sees her practice. Her voice goes live to Sarvam Saaras for transcription
+said, a hint before she replies, her reply corrected straight away when she slips (and one more
+question from the parent, so she gets another go), never a grade, never an accent judgement. Only she sees her practice. Her voice goes live to Sarvam Saaras for transcription
 and is **never recorded or stored** — only transcripts are saved.
 
 **The stack:** Sarvam **Saaras v4** hears her (speech to text, verbatim, Indian English) → OpenAI
-**GPT-6 Luna** checks the grammar, writes three hints and the parent's next line (one structured
+**GPT-6 Luna** checks the grammar, corrects her reply and writes the parent's next line (one structured
 answer, nothing stored at OpenAI) → Sarvam **Bulbul v4 Flash** speaks the parent's line (English only,
 each sentence recorded once and replayed free). VANI herself is text only.
 
@@ -148,7 +148,7 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   line's mood (calm / worried / upset), and a "Speaking" badge shows while the parent's line plays.
   - A line with a `videoUrl` (set in Content) shows that video instead, with the line as captions.
 - **Only the parent speaks.** The parent's lines are voiced (Bulbul v4 Flash, else the browser's voice);
-  VANI, the coach, communicates through text only: hints, fixes, praise, lesson phrases and the first
+  VANI, the coach, communicates through text only: hints, corrections, praise, lesson phrases and the first
   chat (where VANI herself talks) are never spoken, on the server (the voice endpoint refuses them) or in
   the browser (the speech store only plays parent lines).
 - **The chat is open by default** on the role-play screen; "Hide chat" shows the parent's picture and
@@ -162,21 +162,28 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   "reduce motion".
 - Realtime audio: an AudioWorklet (`public/pcm-recorder-worklet.js`) downsamples the mic to PCM16
   16 kHz and `useLiveReply` streams it over a WebSocket while the teacher speaks. The server relays it
-  to Saaras v4 streaming, so captions appear as she talks; on Stop it flushes and GPT-6 Luna checks
-  the finished transcript. If sockets are blocked (or in the demo build) the app records with
-  `MediaRecorder` and uploads instead (Saaras REST). The mic is released on stop, Start Over and
-  leaving the page. Each recording carries a reply id, so a resend after a dropped connection is
-  never checked or counted twice.
-- **Retries and hints (RESPONSELEVEL):** a reply with a slip doesn't move the conversation on. A
-  text reprompt ("Almost! Have another go…", never spoken) says how many small things to fix, and
-  she can reveal hints one tap at a time — 1 vague, 2 a little more helpful, 3 more helpful but not
-  the answer, 4 the answer. How many she may reveal is `(10 − RESPONSELEVEL) ÷ 2`, rounded down, at
-  most 4. RESPONSELEVEL is hidden, 0–10, starts at 5 for every run and moves +1 (right first time),
-  0 (right after a retry), −1 (a slip, an off-topic reply, or needing the answer — once per line).
-  After three tries with a slip the answer and every fix are shown and the parent carries on. Every
-  step is saved with the run, so a reload, a lost connection or a restart picks up exactly there.
-- Voice: the parent's lines (including her adaptive reply to what the teacher said), the coach's
-  praise, model replies and grammar fixes play in Bulbul v4 Flash, English only (`lib/speech.ts` →
+  to Saaras v4 streaming, so captions appear as she talks. If sockets are blocked (or in the demo
+  build) the app records with `MediaRecorder` and uploads instead (`POST /moments/{id}/listen`, Saaras
+  REST). The mic is released on stop, Start Over and leaving the page.
+- **Stopping:** the whole time she speaks, the screen says "When you’re done speaking, tap Stop". It
+  also stops by itself after 5 seconds of quiet once she has started speaking (the loudness is
+  compared with the room's own background level, `lib/audio/silence.ts`), with a countdown after a
+  short pause.
+- **Check, then send:** after Stop her words come back exactly as Saaras heard them ("Is this what you
+  said?"). She can fix anything misheard, record again, or send. Only then is the reply checked, once.
+  The words come with a heard token (an HMAC over her, the moment, the line and the words as heard,
+  valid 10 minutes, `services/heard.py`), so typed text can never be checked without speaking first;
+  an edited reply is stored as typed, and every guard runs on what she sends. Each reply carries a
+  reply id, so a resend after a dropped connection is never checked or counted twice.
+- **One answer per line:** the hint (a few words to start from) is there before she replies, behind
+  "open the hint", in large black text. A right reply gets "Well said!". A reply with a slip is shown
+  corrected straight away ("Here’s your reply, corrected:" and every fix), the conversation goes on as
+  if she had said the corrected reply, and the parent asks one extra, related question (written by
+  GPT-6 Luna, checked like every other line, with starter words as its hint). A conversation has at
+  most **15 lines**, extra questions included. Every step is saved with the run (the extra questions
+  in `runs.extra_lines`), so a reload, a lost connection or a restart picks up exactly there.
+- Voice: the parent's lines (including her adaptive reply to what the teacher said and the extra
+  questions) play in Bulbul v4 Flash, English only (`lib/speech.ts` →
   `POST /api/tutor/voice`, prefetched so they start instantly). The browser's speech synthesis is
   the fallback.
 
@@ -230,7 +237,7 @@ the Render blueprint (`render.yaml`), the first admin, backups and a go-live che
   3. The checker's own status, with her words fenced between random markers and a strict JSON schema.
   4. Every line she would see or hear is checked again afterwards: nothing about AI or instructions,
      no recipes, code, links or numbered steps, no words from an off-task request, English only when
-     spoken, and hints never give the answer away.
+     spoken. This runs on her words as she sent them, edited or not.
   The free moderation check runs alongside. "Tell me what happened" has the same layers.
 - Results are never invented: if OpenAI or Sarvam fails, the reply gets a 502 "try again" and
   nothing is stored.

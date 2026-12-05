@@ -122,31 +122,13 @@ export function evaluateReply(turn: MockTurn, transcript: string, possessive: 'h
 export const GOODBYE_LINE = 'Thank you so much, ma’am. See you soon!';
 const REACTIONS = ['Thank you, ma’am.', 'Okay, ma’am.', 'Oh, I see.', 'That’s good to hear.', 'That’s a relief!'] as const;
 
-type Steps = readonly [string, string, string];
-const GENERAL_HINTS: Steps = ['One part of your reply needs a small change.', 'Say your reply again slowly and listen for the part that sounds different.', 'Look at ‘{original}’: that is the part to change.'];
-const HINT_TEMPLATES: Record<string, Steps> = {
-  tense: ['Think about when this happens.', 'One verb doesn’t fit the time you are talking about.', 'Look at ‘{original}’ and change the verb to fit the time.'],
-  agreement: ['Check that your words match each other.', 'One word should change to match the person or the number.', 'Look at ‘{original}’ and make the words match.'],
-  article: ['A small word is missing or not quite right.', 'Check the little words a, an and the.', 'Look at ‘{original}’ and add or change a, an or the.'],
-  preposition: ['A small linking word needs a change.', 'Check little words like in, on, at, to and about.', 'Look at ‘{original}’ and change or remove the small linking word.'],
-  'word-order': ['Check the order of your words.', 'In a question, the helping verb comes before the person.', 'Look at ‘{original}’ and move the helping verb.'],
-  grammar: GENERAL_HINTS,
-};
-
 const pick = <T,>(items: readonly T[], seed: string): T => {
   let h = 0;
   for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return items[h % items.length] as T;
 };
 
-/** Three hints that lead her to the first slip (1 vague, 2 a little more, 3 more, never the answer). */
-export function hintsFor(feedback: Feedback): string[] {
-  if (!feedback.fix) return [];
-  const steps = HINT_TEMPLATES[feedback.category ?? 'grammar'] ?? GENERAL_HINTS;
-  return steps.map((step) => step.replace('{original}', feedback.fix?.wrong ?? 'your reply'));
-}
-
-/** Her whole reply with every slip fixed (hint 4, and what is shown when she moves on). */
+/** Her whole reply with every slip fixed (shown straight away after a slip). */
 export function answerFor(transcript: string, feedback: Feedback): string | null {
   if (!feedback.fix) return null;
   if (feedback.corrected) return feedback.corrected;

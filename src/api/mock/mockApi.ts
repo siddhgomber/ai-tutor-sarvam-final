@@ -15,15 +15,16 @@ import {
   type Progress,
   type SnowflakeItem,
   type SnowflakesEarned,
-  type HintResult,
+  type Heard,
   type Reply,
   type Run,
   type Story,
   type Summary,
 } from '@/types/tutor';
-import { ApiError, type SubmitReplyInput, type TutorApi } from '../types';
+import { MAX_RESPONSES } from '@/types/tutor';
+import { ApiError, type ListenInput, type SubmitReplyInput, type TutorApi } from '../types';
 import { LEARNER, MOMENTS, type MockMoment, type MockTurn } from './content';
-import { answerFor, evaluateReply, followUpFor, hintsFor, offTopic, rudeSpeech } from './evaluator';
+import { answerFor, evaluateReply, followUpFor, offTopic, rudeSpeech } from './evaluator';
 import { improvedWords } from '@/lib/improve';
 import { slipsOf } from '@/lib/slips';
 import { MAX_LEVEL, QUICK_LINES, WEEK_TITLES, isoDay, programmeState, streak, PROGRAMME_DAYS } from './programme';
@@ -35,19 +36,17 @@ import { MAX_LEVEL, QUICK_LINES, WEEK_TITLES, isoDay, programmeState, streak, PR
 
 const STORAGE_KEY = 'ai-tutor:mock:v3';
 
-// RESPONSELEVEL, retries and hints: the same rules as backend/src/ai_tutor/services/journey.py.
-const LEVEL_START = 5;
-const MAX_TRIES = 3;
-const MAX_HINTS = 4;
-const hintsAllowed = (level: number) => Math.max(0, Math.min(MAX_HINTS, Math.floor((10 - level) / 2)));
-const clampLevel = (level: number) => Math.max(0, Math.min(10, level));
-const RETRY_TEXT = (name: string) => `Almost! Have another go at your reply to ${name}.`;
-const LAST_TRY_TEXT = (name: string) => `So close! One more try at your reply to ${name}.`;
-const MOVED_ON_TEXT = 'Let’s keep going. Here is one way to say it:';
-/** A run's RESPONSELEVEL and line state at the start. */
-const freshLine = () => ({ responseLevel: LEVEL_START, hintsUsed: 0, answerShown: false, lineHints: [] as string[], lineAnswer: '', results: {} as Record<string, unknown> });
+// Each line is answered once; after a slip the parent asks one extra question, up to 15 lines (the same
+// rules as backend/src/ai_tutor/services/journey.py).
+const EXTRA_QUESTION = "Could you tell me a little more about that, ma'am?";
+const EXTRA_STARTERS = ["Yes, ma'am…", "Actually, ma'am…"];
+const EXTRA_DEMO_REPLY = "Yes, ma'am. She was happy today, and she played with her friends.";
+const freshLine = () => ({ results: {} as Record<string, unknown>, extraLines: [] as ExtraLine[] });
 const REDIRECT_TEXT = (name: string) => `Oops, let’s stay in our conversation! Please reply to ${name}, just as you would at school.`;
 const RUDE_TEXT = (name: string) => `Please don’t be rude. Speak to ${name} with compassion, and try again.`;
+
+const ExtraLineSchema = z.object({ id: z.string(), after: z.string(), parentLine: z.string(), starters: z.array(z.string()) });
+type ExtraLine = z.infer<typeof ExtraLineSchema>;
 
 const StoredRunSchema = z.object({
   runNumber: z.int().check(z.minimum(1)),
@@ -56,15 +55,8 @@ const StoredRunSchema = z.object({
   kind: z.enum(['full', 'quick']),
   level: z.int().check(z.minimum(1)).check(z.maximum(4)),
   replies: z.array(RunReplySchema),
-  /** RESPONSELEVEL (0-10, starts at 5, never shown) and the current line's hints. */
-  responseLevel: z._default(z.int(), LEVEL_START),
-  hintsUsed: z._default(z.int(), 0),
-  answerShown: z._default(z.boolean(), false),
-  /** The current line's hints 1-3 and its answer (hint 4), for her latest try. */
-  lineHints: z._default(z.array(z.string()), []),
-  lineAnswer: z._default(z.string(), ''),
-  /** The full feedback of the latest try (shown once the line is done, hidden on a retry). */
-  lineFeedback: z.optional(FeedbackSchema),
+  /** The parent's extra questions, each asked after a reply with a slip. */
+  extraLines: z._default(z.array(ExtraLineSchema), []),
   /** Every saved result by reply id, so a resend is never checked twice. */
   results: z._default(z.record(z.string(), z.unknown()), {}),
   /** Feedback on the first attempt at each turn — this is what progress dots measure. */
@@ -216,10 +208,32 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
   const stateOf = (state: MockState) =>
     programmeState(state.practiceDays, todayIso(), programme.every((m) => isDone(state, m.id)));
 
-  const runTurns = (m: MockMoment, run: Pick<StoredRun, 'level' | 'kind'>): MockTurn[] => {
+  const extraTurn = (x: ExtraLine): MockTurn => ({
+    id: x.id,
+    parentLine: x.parentLine,
+    hint: { kind: 'starters', options: x.starters.length ? x.starters : EXTRA_STARTERS },
+    videoUrl: null,
+    mood: 'calm',
+    demoReply: EXTRA_DEMO_REPLY,
+    minLevel: 1,
+  });
+  /** The run's lines: the planned ones, each followed by the extra questions asked after it (at most 15). */
+  const runTurns = (m: MockMoment, run: Pick<StoredRun, 'level' | 'kind'> & { extraLines?: ExtraLine[] }): MockTurn[] => {
     const turns = m.turns.filter((t) => t.minLevel <= run.level);
     const list = turns.length ? turns : m.turns.slice(0, 1);
-    return run.kind === 'quick' ? list.slice(0, QUICK_LINES) : list;
+    const planned = run.kind === 'quick' ? list.slice(0, QUICK_LINES) : list;
+    const extras = [...(run.extraLines ?? [])];
+    const out: MockTurn[] = [];
+    for (const t of planned) {
+      out.push(t);
+      let after = t.id;
+      for (let x = extras.find((e) => e.after === after); x; x = extras.find((e) => e.after === after)) {
+        extras.splice(extras.indexOf(x), 1);
+        out.push(extraTurn(x));
+        after = x.id;
+      }
+    }
+    return out.slice(0, MAX_RESPONSES);
   };
 
   const isUnlocked = (state: MockState, m: MockMoment, without?: MomentId) => {
@@ -235,33 +249,22 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
   const toRun = (m: MockMoment, run: StoredRun): Run => {
     const turns = runTurns(m, run);
     const index = Math.min(run.turnIndex, turns.length - 1);
-    const current = run.completed ? null : turns[index]?.id;
+    const extraIds = new Set(run.extraLines.map((x) => x.id));
     return {
       momentId: m.id,
       runNumber: run.runNumber,
       turnIndex: index,
       turnIds: turns.map((t) => t.id),
+      extraTurns: turns.filter((t) => extraIds.has(t.id)).map(({ id, parentLine, hint, videoUrl, mood }) => ({ id, parentLine, hint, videoUrl, mood })),
       kind: run.kind,
-      // Her current line after a slip: the hints she revealed and how many more she may (for a resume).
-      replies: run.replies.map((r) =>
-        r.turnId === current && r.outcome === 'retry'
-          ? { ...r, reprompt: (r.attempt === MAX_TRIES - 1 ? LAST_TRY_TEXT : RETRY_TEXT)(m.character.name), hintsUsed: run.hintsUsed, hintsAvailable: hintsAllowed(run.responseLevel), hints: revealed(run) }
-          : r,
-      ),
+      replies: run.replies,
       completed: run.completed,
     };
   };
 
-  const revealed = (run: StoredRun): string[] =>
-    Array.from({ length: run.hintsUsed }, (_, i) => (i + 1 >= MAX_HINTS ? run.lineAnswer : (run.lineHints[i] ?? '')));
-
   /** This line is done: on to the next one, or the run is complete after the last. */
   const finishLine = (state: MockState, m: MockMoment, run: StoredRun) => {
     const turns = runTurns(m, run);
-    run.hintsUsed = 0;
-    run.answerShown = false;
-    run.lineHints = [];
-    run.lineAnswer = '';
     if (run.turnIndex >= turns.length - 1) {
       run.completed = true;
       run.completedOn = todayIso();
@@ -317,7 +320,8 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
   const runItems = (run: StoredRun): SnowflakeItem[] => {
     if (!run.completed) return [];
     const items: SnowflakeItem[] = [run.kind === 'quick' ? { kind: 'quick', amount: SNOWFLAKES.quick } : { kind: 'finished', amount: SNOWFLAKES.finished }];
-    const again = run.replies.reduce((n, r) => n + Math.max(0, (r.attempt ?? 1) - 1), 0);
+    // Each extra question answered (or, in older runs, each "Say it again").
+    const again = run.replies.reduce((n, r) => n + (r.turnId.startsWith('extra~') ? 1 : Math.max(0, (r.attempt ?? 1) - 1)), 0);
     if (again) items.push({ kind: 'again', amount: Math.min(SNOWFLAKES.againCap, again * SNOWFLAKES.again) });
     return items;
   };
@@ -480,6 +484,20 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       return wait(toRun(m, run));
     },
 
+    async listen(id, input: ListenInput): Promise<Heard> {
+      const m = findMoment(id);
+      const state = load();
+      requireConsent(state);
+      const run = openRun(state, id);
+      if (!run) throw new ApiError('No active practice run', 409, 'conflict');
+      const turns = runTurns(m, run);
+      const turn = turns[Math.min(run.turnIndex, turns.length - 1)];
+      if (!turn || turn.id !== input.turnId) throw new ApiError('That line is no longer current', 409, 'conflict');
+      // No speech-to-text in this browser: pretend the scripted demo line was said.
+      const transcript = input.transcript?.trim() || turn.demoReply;
+      return wait({ transcript, heardToken: transcript ? 'mock-heard' : '' });
+    },
+
     async submitReply(id, input: SubmitReplyInput): Promise<Reply> {
       const m = findMoment(id);
       const state = load();
@@ -496,8 +514,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       const index = Math.min(run.turnIndex, turns.length - 1);
       const turn = turns[index];
       if (!turn || turn.id !== input.turnId) throw new ApiError('That line is no longer current', 409, 'conflict');
-      // No speech-to-text in this browser: pretend the scripted demo line was said.
-      const transcript = input.transcript?.trim() || turn.demoReply;
+      const transcript = input.transcript.trim();
       const feedback = evaluateReply(turn, transcript, m.possessive === 'his' ? 'his' : 'her');
       const previous = run.replies.find((r) => r.turnId === turn.id);
       const attempt = (previous?.attempt ?? 0) + 1;
@@ -505,7 +522,6 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       if (!feedback.heard) return wait({ ...base, id: null, feedback, outcome: 'not_heard' } satisfies Reply);
       const rude = !offTopic(transcript) && rudeSpeech(transcript);
       if (rude || offTopic(transcript)) {
-        run.responseLevel = clampLevel(run.responseLevel - 1);
         const out: Reply = {
           ...base,
           id: null,
@@ -520,79 +536,35 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         return wait(out);
       }
       const baseline = m.kind === 'baseline';
-      const slip = Boolean(feedback.fix) && !baseline;
-      let outcome: 'retry' | 'next' | 'moved_on' = 'next';
-      if (slip) {
-        run.responseLevel = clampLevel(run.responseLevel - 1);
-        outcome = attempt < MAX_TRIES ? 'retry' : 'moved_on';
-        if (outcome === 'moved_on' && !run.answerShown) {
-          run.responseLevel = clampLevel(run.responseLevel - 1);
-          run.answerShown = true;
-        }
-      } else if (!baseline && attempt === 1) run.responseLevel = clampLevel(run.responseLevel + 1);
-      const nextLine = turns[index + 1]?.parentLine ?? null;
-      const fixes = slipsOf(feedback).length;
+      // Each line is answered once: a slip is shown corrected and the conversation goes on with it.
+      const outcome = feedback.fix && !baseline ? 'corrected' : 'next';
+      const answer = outcome === 'corrected' ? answerFor(transcript, feedback) : null;
+      let followUp = baseline ? null : followUpFor(answer ?? transcript, turns[index + 1]?.parentLine ?? null);
+      let addedLine = false;
+      if (outcome === 'corrected' && turns.length < MAX_RESPONSES) {
+        run.extraLines = [...run.extraLines, { id: `extra~${run.extraLines.length + 1}`, after: turn.id, parentLine: EXTRA_QUESTION, starters: EXTRA_STARTERS }];
+        followUp = `Okay, ma'am. ${EXTRA_QUESTION}`;
+        addedLine = true;
+      }
       const reply: Reply = {
         ...base,
         id: state.nextId++,
-        // On a retry the slips stay hidden: the hints lead her to them.
-        feedback: outcome === 'retry' ? { heard: true, positives: feedback.positives, fix: null } : feedback,
-        // After another try: what she fixed since her last try at this line.
-        improved: previous && run.lineFeedback?.fix ? improvedWords(previous.transcript, slipsOf(run.lineFeedback), transcript) : [],
+        feedback,
         outcome,
-        mistakesCount: fixes,
-        followUp: outcome === 'retry' || baseline ? null : followUpFor(transcript, nextLine),
-        answer: outcome === 'moved_on' ? answerFor(transcript, feedback) : null,
+        mistakesCount: slipsOf(feedback).length,
+        followUp,
+        answer,
+        addedLine,
+        typed: false,
       };
-      if (outcome === 'moved_on') reply.reprompt = MOVED_ON_TEXT;
       run.replies = [...run.replies.filter((r) => r.turnId !== turn.id), reply];
       if (!run.firstAttempts[turn.id]) run.firstAttempts[turn.id] = { transcript, feedback };
-      run.lineFeedback = feedback;
-      if (outcome === 'retry') {
-        run.lineHints = hintsFor(feedback);
-        run.lineAnswer = answerFor(transcript, feedback) ?? feedback.fix?.better ?? '';
-        reply.reprompt = (attempt === MAX_TRIES - 1 ? LAST_TRY_TEXT : RETRY_TEXT)(m.character.name);
-        reply.triesLeft = MAX_TRIES - attempt;
-        reply.hintsUsed = run.hintsUsed;
-        reply.hintsAvailable = hintsAllowed(run.responseLevel);
-        reply.hints = revealed(run);
-      } else {
-        finishLine(state, m, run);
-      }
+      finishLine(state, m, run);
       if (!baseline) markPractised(state);
       const out: Reply = { ...reply, run: toRun(m, run) };
       if (input.replyId) run.results[input.replyId] = out;
       save(state);
       return wait(out);
-    },
-
-    async revealHint(id, turnId, number): Promise<HintResult> {
-      const m = findMoment(id);
-      const state = load();
-      requireConsent(state);
-      const run = openRun(state, id);
-      if (!run) throw new ApiError('No active practice run', 409, 'conflict');
-      const turns = runTurns(m, run);
-      const turn = turns[Math.min(run.turnIndex, turns.length - 1)];
-      if (!turn || turn.id !== turnId) throw new ApiError('That line is no longer current', 409, 'conflict');
-      const latest = run.replies.find((r) => r.turnId === turnId);
-      if (latest?.outcome !== 'retry') throw new ApiError('Hints open after a reply that needs a small fix.', 409, 'conflict');
-      if (number > run.hintsUsed) {
-        if (number !== run.hintsUsed + 1 || number > hintsAllowed(run.responseLevel)) throw new ApiError('No more hints for this reply.', 409, 'conflict');
-        if (number === MAX_HINTS && !run.answerShown) {
-          run.answerShown = true;
-          run.responseLevel = clampLevel(run.responseLevel - 1);
-        }
-        run.hintsUsed = number;
-        save(state);
-      }
-      return wait({
-        number,
-        text: number >= MAX_HINTS ? run.lineAnswer : (run.lineHints[number - 1] ?? ''),
-        isAnswer: number >= MAX_HINTS,
-        hintsUsed: run.hintsUsed,
-        hintsAvailable: hintsAllowed(run.responseLevel),
-      });
     },
 
     async getSummary(id): Promise<Summary> {

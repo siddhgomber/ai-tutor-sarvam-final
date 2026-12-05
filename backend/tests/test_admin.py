@@ -62,33 +62,33 @@ def test_dashboard_learners_replies_and_detail(admin: TestClient) -> None:
     enter(admin, "t-1", "Priya Sharma")
     play_through(admin, "morning-greeting")
     stats = admin.get("/api/admin/stats").json()
-    # Two lines had a slip, tried three times each (then the conversation moved on); three were right.
-    assert stats["kpis"]["learners"] == 1 and stats["kpis"]["repliesTotal"] == 9 and stats["kpis"]["completedRuns"] == 1
-    assert stats["kpis"]["accuracyMonth"] == 60.0  # first tries only
-    assert len(stats["activity"]) == 30 and stats["activity"][-1]["replies"] == 9
+    # Two lines had a slip (each corrected, then one extra question); five of the seven lines were right.
+    assert stats["kpis"]["learners"] == 1 and stats["kpis"]["repliesTotal"] == 7 and stats["kpis"]["completedRuns"] == 1
+    assert stats["kpis"]["accuracyMonth"] == 71.4
+    assert len(stats["activity"]) == 30 and stats["activity"][-1]["replies"] == 7
     assert stats["topFixes"][0]["count"] == 1
     assert stats["moments"][0] == {
         "id": "morning-greeting",
         "title": "Morning Greeting at Drop-off",
         "learnersStarted": 1,
         "completions": 1,
-        "accuracy": 60.0,
+        "accuracy": 71.4,
     }
 
     page = admin.get("/api/admin/learners", params={"q": "pri"}).json()
     assert (
         page["total"] == 1
         and page["items"][0]["uid"] == "t-1"
-        and page["items"][0]["replies"] == 9
+        and page["items"][0]["replies"] == 7
         and page["items"][0]["momentsDone"] == 1
     )
     assert admin.get("/api/admin/learners", params={"q": "%"}).json()["total"] == 0  # wildcards escaped
 
     detail = admin.get("/api/admin/learners/t-1").json()
-    assert detail["name"] == "Priya Sharma" and len(detail["sessions"]) == 1 and len(detail["recentReplies"]) == 9
+    assert detail["name"] == "Priya Sharma" and len(detail["sessions"]) == 1 and len(detail["recentReplies"]) == 7
 
     fixes = admin.get("/api/admin/replies", params={"outcome": "fix"}).json()
-    assert fixes["total"] == 6 and {r["fixBetter"] for r in fixes["items"]} == {
+    assert fixes["total"] == 2 and {r["fixBetter"] for r in fixes["items"]} == {
         "Don’t worry, she will settle quickly.",
         "Yes, you can stay a few minutes.",
     }

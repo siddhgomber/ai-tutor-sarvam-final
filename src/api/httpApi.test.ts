@@ -44,22 +44,26 @@ describe('http tutor API', () => {
     await expect(createHttpApi('').getProgress()).rejects.toMatchObject({ code: 'network' });
   });
 
-  it('uploads replies as multipart with the audio file', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      json({ turnId: 'mg-1', transcript: 'Hi there', attempt: 1, feedback: { heard: true, positives: [], fix: null } }),
-    );
+  it('uploads a recording to be heard, then sends her (maybe edited) words to be checked', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ transcript: 'Hi there', heardToken: '9.abc.def' }))
+      .mockResolvedValueOnce(json({ turnId: 'mg-1', transcript: 'Hi there!', attempt: 1, typed: true, feedback: { heard: true, positives: [], fix: null } }));
     vi.stubGlobal('fetch', fetchMock);
-    await createHttpApi('https://tutor.example').submitReply('morning-greeting', {
-      turnId: 'mg-1',
-      audio: new Blob(['x'], { type: 'audio/webm' }),
-      transcript: null,
-    });
+    const api = createHttpApi('https://tutor.example');
+    const heard = await api.listen('morning-greeting', { turnId: 'mg-1', audio: new Blob(['x'], { type: 'audio/webm' }), transcript: null });
+    expect(heard).toEqual({ transcript: 'Hi there', heardToken: '9.abc.def' });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://tutor.example/api/tutor/moments/morning-greeting/replies');
+    expect(url).toBe('https://tutor.example/api/tutor/moments/morning-greeting/listen');
     const body = init.body as FormData;
     expect(body.get('turn_id')).toBe('mg-1');
     expect(body.get('audio')).toBeInstanceOf(Blob);
     expect(body.has('transcript')).toBe(false);
+
+    await api.submitReply('morning-greeting', { turnId: 'mg-1', transcript: 'Hi there!', heardToken: heard.heardToken, replyId: 'r-1234-5678' });
+    const [replyUrl, replyInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(replyUrl).toBe('https://tutor.example/api/tutor/moments/morning-greeting/replies');
+    expect(JSON.parse(replyInit.body as string)).toEqual({ turnId: 'mg-1', transcript: 'Hi there!', heardToken: '9.abc.def', replyId: 'r-1234-5678' });
   });
 });
 
@@ -73,9 +77,8 @@ describe('http tutor API — MVP endpoints', () => {
     const api = createHttpApi('');
     await api.startRun('phone-call', { quick: true });
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body as string)).toEqual({ restart: false, quick: true });
-    await api.submitReply('phone-call', { turnId: 'pc-1', audio: null, transcript: 'Hello' });
-    const form = fetchMock.mock.calls[1]![1].body as FormData;
-    expect(form.has('typed')).toBe(false);
+    await api.submitReply('phone-call', { turnId: 'pc-1', transcript: 'Hello', heardToken: 't' });
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body as string)).not.toHaveProperty('typed');
   });
 
   it('deletes with 204 and maps 428 to consent_required', async () => {

@@ -36,7 +36,7 @@ def test_words_she_fixed() -> None:
 
 
 def _reply(c: TestClient, turn: str, text: str) -> dict:  # type: ignore[type-arg]
-    r = c.post("/api/tutor/moments/morning-greeting/replies", data={"turn_id": turn, "transcript": text}, headers=CSRF)
+    r = c.post("/api/tutor/moments/morning-greeting/replies", json={"turnId": turn, "transcript": text}, headers=CSRF)
     assert r.status_code == 200, r.text
     return r.json()  # type: ignore[no-any-return]
 
@@ -46,36 +46,19 @@ def _finish(c: TestClient, run: dict) -> None:  # type: ignore[type-arg]
         run = _reply(c, run["turnIds"][run["turnIndex"]], "Thank you ma'am, I will check today itself.")["run"]
 
 
-def test_say_it_again_highlights_the_fix_and_the_summary_lists_it(learner: TestClient) -> None:
+def test_a_corrected_line_is_answered_once_and_better_next_time_counts(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     first_turn = run["turnIds"][0]
     first = _reply(learner, first_turn, "Don't worry, she settle quickly.")
-    assert first["improved"] == [] and first["outcome"] == "retry"
-    again = _reply(learner, first_turn, "Don't worry, she will settle in quickly.")
-    assert again["attempt"] == 2 and again["improved"] == ["will"] and again["feedback"]["fix"] is None
-    # The run keeps it (e.g. after a reload).
-    run = learner.get("/api/tutor/moments/morning-greeting/run").json()
-    assert run["replies"][0]["improved"] == ["will"]
-
-    _finish(learner, again["run"])
-    improved = learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"]
-    assert improved == [
-        {
-            "turnId": first_turn,
-            "when": "again",
-            "before": "Don't worry, she settle quickly.",
-            "beforeWrongs": ["settle"],
-            "after": "Don't worry, she will settle in quickly.",
-            "words": ["will"],
-        }
-    ]
+    assert first["improved"] == [] and first["outcome"] == "corrected" and first["addedLine"]
+    _finish(learner, first["run"])
+    assert learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"] == []
 
 
 def test_summary_shows_lines_better_than_last_time(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     first_turn = run["turnIds"][0]
-    for _ in range(3):  # three tries with the slip: the conversation moves on
-        run = _reply(learner, first_turn, "Don't worry, she settle quickly.")["run"]
+    run = _reply(learner, first_turn, "Don't worry, she settle quickly.")["run"]  # corrected: it goes on
     _finish(learner, run)
     assert learner.get("/api/tutor/moments/morning-greeting/summary").json()["improved"] == []
 

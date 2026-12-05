@@ -2,7 +2,7 @@ import * as z from 'zod/mini';
 import {
   CertificateSchema,
   GroupStatusSchema,
-  HintResultSchema,
+  HeardSchema,
   HomeSchema,
   MomentSchema,
   PreferencesSchema,
@@ -15,7 +15,7 @@ import {
 } from '@/types/tutor';
 import { toWav16k } from '@/lib/audio/wav';
 import { notifySessionLost } from './session';
-import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
+import { ApiError, type ListenInput, type SubmitReplyInput, type TutorApi } from './types';
 
 /**
  * FastAPI client. Contract (all JSON, snake_case is mapped by the backend to these shapes):
@@ -24,13 +24,13 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  *   GET  /api/tutor/moments/{id}                  → Moment
  *   GET  /api/tutor/moments/{id}/run              → Run (unfinished, else latest) | 204 (never practised)
  *   POST /api/tutor/moments/{id}/run              { restart } → Run
- *   POST /api/tutor/moments/{id}/replies          multipart: turn_id, reply_id, audio → Reply (with the run after it)
- *   POST /api/tutor/moments/{id}/hints            { turnId, number } → HintResult (after a reply with a slip)
+ *   POST /api/tutor/moments/{id}/listen           multipart: turn_id, audio → Heard (her words, nothing checked)
+ *   POST /api/tutor/moments/{id}/replies          { turnId, transcript, heardToken, replyId } → Reply (with the run)
  *   GET  /api/tutor/moments/{id}/summary          → Summary
  *   GET  /api/tutor/home · POST /onboarding · GET/PUT /preferences · DELETE /me/data
  *   GET/POST /api/tutor/stories · DELETE /stories/{id} · GET /api/tutor/certificate
  *   POST /api/tutor/voice                         { text } → audio/wav (Sarvam Bulbul, English; see lib/audio/voice.ts)
- *   WS   /ws/practice/{id}                        realtime reply capture (see hooks/useLiveReply.ts)
+ *   WS   /ws/practice/{id}                        realtime hearing → Heard (see hooks/useLiveReply.ts)
  *
  * Access: the host app opens `/in?uid=..&name=..`; the backend sets the HttpOnly `ai_tutor_session`
  * cookie and redirects to a bare URL. Every call here is bare (`credentials: 'same-origin'`), so
@@ -38,8 +38,8 @@ import { ApiError, type SubmitReplyInput, type TutorApi } from './types';
  */
 
 const DEFAULT_TIMEOUT_MS = 20_000;
-// Hearing (up to 30 s) plus checking (up to 25 s a try): a resend after this waits for the first and
-// gets its saved result, so it never counts twice.
+// Hearing a long recording (up to 30 s), or checking (up to 25 s a try, a few keys): a resend after this
+// waits for the first and gets its saved result, so it never counts twice.
 const REPLY_TIMEOUT_MS = 90_000;
 
 const statusCode = (status: number): ApiError['code'] => {
@@ -163,16 +163,24 @@ export function createHttpApi(baseUrl = ''): TutorApi {
         method: 'POST',
         body: json({ restart: Boolean(options?.restart), quick: Boolean(options?.quick) }),
       }),
-    submitReply: async (id, input: SubmitReplyInput) => {
+    listen: async (id, input: ListenInput) => {
       const form = new FormData();
       form.set('turn_id', input.turnId);
-      if (input.replyId) form.set('reply_id', input.replyId);
       if (input.transcript) form.set('transcript', input.transcript);
       if (input.audio) form.set('audio', ...(await audioPart(input.audio, 'reply')));
-      return request(`${momentPath(id)}/replies`, ReplySchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
+      return request(`${momentPath(id)}/listen`, HeardSchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
     },
-    revealHint: (id, turnId, number) =>
-      request(`${momentPath(id)}/hints`, HintResultSchema, { method: 'POST', body: json({ turnId, number }) }),
+    submitReply: (id, input: SubmitReplyInput) =>
+      request(`${momentPath(id)}/replies`, ReplySchema, {
+        method: 'POST',
+        body: json({
+          turnId: input.turnId,
+          transcript: input.transcript,
+          heardToken: input.heardToken || null,
+          replyId: input.replyId ?? null,
+        }),
+        timeoutMs: REPLY_TIMEOUT_MS,
+      }),
     getSummary: (id) => request(`${momentPath(id)}/summary`, SummarySchema),
     getStories: () => request(`${root}/stories`, z.array(StorySchema)),
     tellStory: async (input) => {

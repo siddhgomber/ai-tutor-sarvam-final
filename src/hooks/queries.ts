@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '@/api/ApiContext';
-import type { StoryInput, SubmitReplyInput } from '@/api/types';
+import type { ListenInput, StoryInput, SubmitReplyInput } from '@/api/types';
 import type { GroupStatus, MomentId, OnboardingInput, PreferencesUpdate, Reply, Run } from '@/types/tutor';
 
 export const queryKeys = {
@@ -178,12 +178,10 @@ export function useSubmitReply(id: MomentId) {
   });
 }
 
-/** Reveal the next hint after a reply with a slip (text only). */
-export function useRevealHint(id: MomentId) {
+/** Hear a recorded reply (upload path): her words exactly as heard, nothing checked yet. */
+export function useListen(id: MomentId) {
   const api = useApi();
-  return useMutation({
-    mutationFn: ({ turnId, number }: { turnId: string; number: number }) => api.revealHint(id, turnId, number),
-  });
+  return useMutation({ mutationFn: (input: ListenInput) => api.listen(id, input) });
 }
 
 // ---- practice groups --------------------------------------------------------------------------------

@@ -60,35 +60,28 @@ async function say(page: Page, words: string) {
   }, words);
 }
 
-/**
- * Several slips at once: a text reprompt with hints on the first two tries, then (after the third)
- * every fix sorted by kind, with the whole reply fixed at the end — spoken.
- */
+/** Several slips at once: her reply corrected straight away, every fix sorted by kind, all together. */
 async function speakSeveralSlips(page: Page) {
   await page.goto('/moments/pickup-update');
   await say(page, 'Yes ma’am, she have her bag. He like the new teacher.');
   await replyOnce(page);
-  await expect(page.getByRole('region', { name: 'Have another go' })).toContainText('There are 2 small things to fix.');
-  await replyOnce(page);
-  await replyOnce(page);
   await expect(page.getByRole('heading', { name: '2 grammar fixes' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Let’s keep going. Here is one way to say it:' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Here’s your reply, corrected:' })).toBeVisible();
   await expect(page.getByText('All together')).toBeVisible();
 }
 
+/** Record, then check her words (as heard) and send them. */
 async function replyOnce(page: Page) {
   await page.getByRole('button', { name: 'Start speaking your reply' }).click();
-  await page.getByRole('button', { name: 'Stop and send your reply' }).click();
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await expect(page.getByRole('region', { name: 'Is this what you said?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Send' }).click();
 }
 
-/** Reply until the line is done (a slip is tried again, at most three times), then Continue. */
+/** Reply to the line (each line is answered once), then Continue. */
 async function finishLine(page: Page) {
-  const done = page.getByRole('button', { name: 'Continue' });
-  for (let i = 0; i < 3 && !(await done.isVisible()); i++) {
-    await replyOnce(page);
-    await expect(done.or(page.getByRole('region', { name: 'Have another go' }))).toBeVisible();
-  }
-  await done.click();
+  await replyOnce(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
 }
 
 test('day 0 to a finished moment, end to end', async ({ page }) => {
@@ -126,37 +119,51 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Show chat' }).click();
 
+  // While recording: tap Stop when done (it also stops by itself after 5 s of quiet).
+  await page.getByRole('button', { name: 'Start speaking your reply' }).click();
+  await expect(page.getByRole('contentinfo').getByText('When you’re done speaking, tap Stop')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  // Her words come back to check before anything is checked: she can fix what was misheard.
+  const review = page.getByRole('region', { name: 'Is this what you said?' });
+  await expect(review.getByRole('textbox', { name: 'Your reply' })).toHaveValue('Good morning. Don’t worry, she settle quickly.');
+  await expectAccessible(page);
   // A rude reply (with grammar mistakes) is asked to speak with compassion; the line stays.
-  await say(page, 'Shut up, you is very stupid mother.');
-  await replyOnce(page);
+  await review.getByRole('textbox', { name: 'Your reply' }).fill('Shut up, you is very stupid mother.');
+  await expect(review.getByText('You changed what we heard.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Let’s keep it kind')).toBeVisible();
   await expect(page.getByText('Response 1 of 5')).toBeVisible();
   await expectAccessible(page);
   await page.evaluate(() => delete (globalThis as unknown as Record<string, unknown>).__elsaWords); // back to the demo line
 
-  // A slip: a text reprompt and hints she reveals one at a time; then she says it again.
+  // A slip: her reply corrected straight away, and the parent asks one more question.
   await replyOnce(page);
-  const retry = page.getByRole('region', { name: 'Have another go' });
-  await expect(retry).toContainText('Almost! Have another go at your reply to Ria’s mother.');
-  await retry.getByRole('button', { name: 'open the hint' }).click();
-  await expect(retry.getByText('Think about when this happens.')).toBeVisible();
+  const corrected = page.getByRole('region', { name: 'Here’s your reply, corrected:' });
+  await expect(corrected).toContainText('“Good morning. Don’t worry, she will settle quickly.”');
+  await expect(corrected).toContainText('Ria’s mother has one more question for you.');
+  await expect(page.getByText('Response 1 of 6')).toBeVisible();
   await expectAccessible(page);
-  await say(page, 'Good morning! Don’t worry, she will settle in quickly.');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Response 2 of 6')).toBeVisible();
+  await say(page, 'Yes ma’am, she is very happy in the class.');
   await replyOnce(page);
   await expect(page.getByRole('heading', { name: 'Well said!' })).toBeVisible();
-  await expect(page.getByText(/You fixed it: “will”/)).toBeVisible();
   await expectAccessible(page);
   await say(page, '');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('Response 2 of 5')).toBeVisible();
+  await expect(page.getByText('Response 3 of 6')).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('heading', { name: 'Leave this moment?' })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Keep practising' }).click();
 
-  for (let i = 2; i <= 5; i++) {
-    await expect(page.getByText(`Response ${i} of 5`)).toBeVisible();
+  // The rest of the lines (another slip adds one more question: never more than 15 lines).
+  const chatPage = page.getByText('Your conversation with Ria’s mother');
+  for (let i = 0; i < 15 && !(await chatPage.isVisible()); i++) {
+    await expect(page.getByText(/Response \d+ of \d+/)).toBeVisible();
     await finishLine(page);
+    await expect(chatPage.or(page.getByRole('button', { name: 'Start speaking your reply' }))).toBeVisible();
   }
 
   await expect(page.getByText('Your conversation with Ria’s mother')).toBeVisible();
@@ -167,7 +174,7 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
   await expectAccessible(page);
 
   await page.goto('/progress');
-  await expect(page.getByRole('img', { name: 'First attempt: 3 of 5 correct' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'First attempt: 5 of 7 correct' })).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -236,10 +243,15 @@ test.describe('dark appearance', () => {
     await page.goto('/moments/morning-greeting/learn');
     await expectAccessible(page);
     await page.getByRole('button', { name: 'Start the role-play' }).click();
-    await replyOnce(page);
-    const retry = page.getByRole('region', { name: 'Have another go' });
-    await retry.getByRole('button', { name: 'open the hint' }).click();
-    await expect(retry.getByText('Think about when this happens.')).toBeVisible();
+    await page.getByRole('button', { name: 'open the hint' }).click();
+    await expect(page.getByText('She will…')).toBeVisible();
+    await expectAccessible(page);
+    await page.getByRole('button', { name: 'Start speaking your reply' }).click();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect(page.getByRole('region', { name: 'Is this what you said?' })).toBeVisible();
+    await expectAccessible(page);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByRole('region', { name: 'Here’s your reply, corrected:' })).toBeVisible();
     await expectAccessible(page);
 
     await speakSeveralSlips(page);

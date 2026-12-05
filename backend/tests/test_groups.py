@@ -52,16 +52,17 @@ def test_snowflakes_count_effort_not_accuracy(client: TestClient) -> None:
     # The first chat isn't a programme day, so no daily bonus yet.
     assert summary["snowflakes"]["week"] == sf.FINISHED
 
-    # Trying a line again earns a little more; a wrong answer earns exactly the same as a right one.
+    # Answering the parent's extra question earns a little more; a wrong answer earns the same as a right one.
     good = {i: "Thank you ma'am, I will check today itself." for i in range(10)}
     run = client.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     turn = run["turnIds"][0]
-    for text in ("Don't worry, she settle quickly.", "Don't worry, she will settle in quickly."):
-        r = client.post(
-            "/api/tutor/moments/morning-greeting/replies", data={"turn_id": turn, "transcript": text}, headers=CSRF
-        )
-        assert r.status_code == 200, r.text
-    play_through(client, "morning-greeting", good)  # one try again on line 1, the rest right first time
+    r = client.post(
+        "/api/tutor/moments/morning-greeting/replies",
+        json={"turnId": turn, "transcript": "Don't worry, she settle quickly."},
+        headers=CSRF,
+    )
+    assert r.status_code == 200 and r.json()["addedLine"], r.text
+    play_through(client, "morning-greeting", good)  # one extra question after line 1, the rest right
     summary = client.get("/api/tutor/moments/morning-greeting/summary").json()
     assert summary["snowflakes"]["items"] == [
         {"kind": "finished", "amount": sf.FINISHED},
