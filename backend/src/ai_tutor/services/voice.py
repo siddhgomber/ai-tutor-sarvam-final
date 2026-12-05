@@ -1,6 +1,6 @@
 """The parent's voice: Sarvam Bulbul v4 Flash (Indian English voices), English only.
 
-Only the parent speaks. VANI (the coach) communicates through text alone: her hints, fixes, praise and
+Only the parent speaks. VANI (the coach) communicates through text alone: her starter words, fixes, praise and
 lesson phrases are never voiced, and neither is the first chat, where VANI herself is the one talking.
 
 Bulbul is billed per character, so the cost is kept down in four ways:
@@ -39,6 +39,7 @@ from .audio import VOICE_RATE, pcm_to_wav, resample, trim_silence, wav_to_pcm
 from .content import published_moments
 from .evaluator import (
     ASK_MORE_LINE,
+    EXTRA_QUESTION_LINE,
     GOODBYE_LINE,
     PARENT_REACTIONS,
     SAFE_PARENT_LINE,
@@ -227,7 +228,7 @@ class VoiceService:
 
     async def allowed(self, db: AsyncSession, learner: Learner, text: str) -> VoiceProfile | None:
         """The parent's voice to speak ``text`` with, or None unless it is a parent's line this learner is
-        shown: a published line, or the parent's adaptive reply to one of her own replies."""
+        shown: a published line, the parent's adaptive reply to one of her own replies, or an extra question."""
         if not english_only(text):
             return None
         moments = await published_moments(db)
@@ -241,6 +242,13 @@ class VoiceService:
             .where(Run.learner_id == learner.id, shown_reply(), Reply.follow_up == text)
             .limit(1)
         )
+        if moment_id is None:  # an extra question the parent asked her (stored with the run)
+            runs = await db.execute(
+                select(Run.moment_id, Run.extra_lines).where(Run.learner_id == learner.id, Run.extra_lines.is_not(None))
+            )
+            moment_id = next(
+                (mid for mid, extras in runs if any(x.get("parent_line") == text for x in extras or [])), None
+            )
         owner = next((x for x in moments if x.id == moment_id), None)
         return self.parent(owner) if owner is not None else None
 
@@ -248,7 +256,7 @@ class VoiceService:
         """The parents' fixed wording every teacher hears (reactions, goodbye)."""
         jobs = []
         for voice in dict.fromkeys((self.parent_voice, self.parent_voice_male)):
-            for line in (*PARENT_REACTIONS, GOODBYE_LINE, ASK_MORE_LINE, SAFE_PARENT_LINE):
+            for line in (*PARENT_REACTIONS, GOODBYE_LINE, ASK_MORE_LINE, SAFE_PARENT_LINE, EXTRA_QUESTION_LINE):
                 jobs.append((line, VoiceProfile(voice)))
         return jobs
 

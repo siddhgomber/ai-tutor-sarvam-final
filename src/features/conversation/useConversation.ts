@@ -1,27 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ApiError } from '@/api/types';
-import { useApplyReply, useApplyRun, useMoment, useRevealHint, useRun, useStartRun, useSubmitReply } from '@/hooks/queries';
+import { ApiError, type SubmitReplyInput } from '@/api/types';
+import { useApplyReply, useApplyRun, useListen, useMoment, useRun, useStartRun, useSubmitReply } from '@/hooks/queries';
 import { useLocationState } from '@/hooks/useLocationState';
 import { liveReplySupported, useLiveReply } from '@/hooks/useLiveReply';
 import { useRecorder } from '@/hooks/useRecorder';
 import { prefetchVoice } from '@/lib/audio/voice';
 import { newReplyId } from '@/lib/replyId';
 import { useSpeech } from '@/lib/speech';
-import type { MomentId, Reply, Run } from '@/types/tutor';
+import { runTurns, type Heard, type MomentId, type Reply, type Run } from '@/types/tutor';
 import { buzz } from '@/lib/haptics';
 
 /**
  * - `turn`       parent line playing / waiting for the teacher (03, 04, 10, 15)
  * - `requesting` waiting for microphone permission (05)
- * - `listening`  recording (06)
- * - `checking`   reply sent, waiting for feedback
- * - `retry`      a grammar slip: a text reprompt and hints; she says the same line again (nothing spoken)
- * - `feedback`   the line is done (right, or after three tries): the verdict, then Continue (07, 08, 09)
- * - `redirect`   her words weren't a reply to the parent: a text asks her to reply to the parent
+ * - `listening`  recording; it stops when she taps Stop, or by itself after 5 s of quiet (06)
+ * - `hearing`    the recording is being turned into words
+ * - `review`     her words exactly as heard: she can fix anything misheard, then send them (or record again)
+ * - `checking`   her words sent, waiting for feedback
+ * - `feedback`   the line is done: "Well said!", or her reply corrected (and the parent's extra question)
+ * - `redirect`   her words weren't a reply to the parent (or were rude): a text asks her to say it again
  * - `not-heard`  nothing usable was captured
  */
-export type ConversationPhase = 'turn' | 'requesting' | 'listening' | 'checking' | 'retry' | 'feedback' | 'redirect' | 'not-heard';
+export type ConversationPhase = 'turn' | 'requesting' | 'listening' | 'hearing' | 'review' | 'checking' | 'feedback' | 'redirect' | 'not-heard';
 
 export interface JustFinishedState {
   justFinished: true;
@@ -34,7 +35,7 @@ export interface StartState {
 
 /**
  * How the reply reaches the backend:
- * - `live`   streamed while speaking over the realtime socket (Sarvam Saaras captions; feedback soon after Stop)
+ * - `live`   streamed while speaking over the realtime socket (Sarvam Saaras captions; her words soon after Stop)
  * - `upload` recorded, then uploaded when the teacher stops (demo build, or when sockets are blocked)
  */
 type CaptureMode = 'live' | 'upload';
@@ -46,8 +47,8 @@ const RESEND_DELAY_MS = 1500;
 export function parentLineAt(run: Run | null | undefined, index: number, scripted: string): string {
   if (!run || index <= 0) return scripted;
   const before = run.replies.find((r) => r.turnId === run.turnIds[index - 1]);
-  const done = before?.outcome === 'next' || before?.outcome === 'moved_on';
-  return (done && before.followUp) || scripted;
+  const done = before?.outcome === 'next' || before?.outcome === 'corrected' || (before && !before.outcome);
+  return (done && before?.followUp) || scripted;
 }
 
 export function useConversation(momentId: MomentId) {
@@ -56,9 +57,9 @@ export function useConversation(momentId: MomentId) {
   const runQuery = useRun(momentId);
   const startRun = useStartRun(momentId);
   const submit = useSubmitReply(momentId);
+  const listen = useListen(momentId);
   const applyReply = useApplyReply();
   const applyRun = useApplyRun(momentId);
-  const revealHint = useRevealHint(momentId);
   const speak = useSpeech((s) => s.speak);
   const stopSpeech = useSpeech((s) => s.stop);
   const quick = useLocationState<StartState>()?.quick === true;
@@ -66,15 +67,15 @@ export function useConversation(momentId: MomentId) {
   const [phase, setPhase] = useState<ConversationPhase>('turn');
   const [reply, setReply] = useState<Reply | null>(null);
   const [pendingRun, setPendingRun] = useState<Run | null>(null);
-  const [hints, setHints] = useState<string[]>([]);
-  const [hintsAvailable, setHintsAvailable] = useState(0);
-  const [hintError, setHintError] = useState<string | null>(null);
+  /** Her words as heard (with the server's proof), and the draft she may edit before sending. */
+  const [heard, setHeard] = useState<Heard | null>(null);
+  const [draft, setDraft] = useState('');
   const [mode, setMode] = useState<CaptureMode>(() => (liveReplySupported() ? 'live' : 'upload'));
   const [liveError, setLiveError] = useState<ApiError | null>(null);
   const stopRef = useRef<() => void>(() => undefined);
-  const onMaxDuration = useCallback(() => stopRef.current(), []);
-  const live = useLiveReply(momentId, { onMaxDuration });
-  const recorder = useRecorder({ onMaxDuration });
+  const autoStop = useCallback(() => stopRef.current(), []);
+  const live = useLiveReply(momentId, { onMaxDuration: autoStop, onSilence: autoStop });
+  const recorder = useRecorder({ onMaxDuration: autoStop, onSilence: autoStop });
   const capture = mode === 'live' ? live : recorder;
   const replyId = useRef<string>(newReplyId());
 
@@ -88,29 +89,11 @@ export function useConversation(momentId: MomentId) {
   }, [start, quick]);
 
   const run = startRun.isSuccess ? (runQuery.data ?? startRun.data) : null;
-  const turnAt = (index: number) => {
-    const id = run?.turnIds[index];
-    return (id && moment.data?.turns.find((x) => x.id === id)) || null;
-  };
-  const turn = run && !run.completed ? turnAt(run.turnIndex) : null;
+  const turns = moment.data ? runTurns(moment.data, run) : [];
+  const turn = run && !run.completed ? (turns[run.turnIndex] ?? null) : null;
   const parentLine = turn && run ? parentLineAt(run, run.turnIndex, turn.parentLine) : '';
   const isBaseline = moment.data?.kind === 'baseline';
   const speakingParent = useSpeech((s) => (turn ? s.speakingId === parentSpeechId(turn.id) : false));
-
-  // Picking up where she left off (reload, lost connection): a line she was retrying comes back with
-  // its reprompt and the hints she had already revealed.
-  const resumed = useRef<string | null>(null);
-  useEffect(() => {
-    if (!run || !turn || resumed.current === turn.id) return;
-    resumed.current = turn.id;
-    const saved = run.replies.find((r) => r.turnId === turn.id);
-    if (saved?.outcome === 'retry' && phase === 'turn') {
-      setReply(saved);
-      setHints(saved.hints ?? []);
-      setHintsAvailable(saved.hintsAvailable ?? 0);
-      setPhase('retry');
-    }
-  }, [run, turn, phase]);
 
   // Only the parent speaks (VANI is text only, and the first chat is VANI herself): fetch the parent's
   // voice ahead of time, this line now and the parent's next line as soon as a reply comes back.
@@ -144,8 +127,7 @@ export function useConversation(momentId: MomentId) {
       applyRun(next);
       setReply(null);
       setPendingRun(null);
-      setHints([]);
-      setHintsAvailable(0);
+      setHeard(null);
       if (next.completed && isBaseline) {
         void navigate('/', { replace: true });
       } else if (next.completed) {
@@ -160,7 +142,7 @@ export function useConversation(momentId: MomentId) {
   const showReply = useCallback(
     (r: Reply) => {
       applyReply(r);
-      setHintError(null);
+      setHeard(null);
       const outcome = r.outcome ?? (r.feedback.heard ? 'next' : 'not_heard');
       if (outcome === 'not_heard') {
         setReply(null);
@@ -171,15 +153,7 @@ export function useConversation(momentId: MomentId) {
         setReply(r);
         return setPhase('redirect');
       }
-      if (outcome === 'retry') {
-        if (r.run) applyRun(r.run);
-        setReply(r);
-        setHints(r.hints ?? []);
-        setHintsAvailable(r.hintsAvailable ?? 0);
-        buzz(12);
-        return setPhase('retry');
-      }
-      // The line is done (right, or after three tries): the verdict, then Continue moves on.
+      // The line is done: "Well said!", or her reply corrected; Continue moves on.
       if (isBaseline) return r.run ? moveOn(r.run) : setPhase('turn'); // the first chat is never marked
       setReply(r);
       setPendingRun(r.run ?? null);
@@ -193,41 +167,48 @@ export function useConversation(momentId: MomentId) {
 
   /** The line moved on elsewhere (another tab, or a reply whose answer was lost): catch up with the server. */
   const resync = useCallback(() => {
-    resumed.current = null;
     setReply(null);
+    setHeard(null);
     setPhase('turn');
     void runQuery.refetch();
   }, [runQuery]);
 
-  /** Where she was before this try: the line's reprompt (with its hints) stays up after an error. */
-  const restingPhase = useCallback(
-    (): ConversationPhase => (reply?.outcome === 'retry' ? 'retry' : reply?.outcome === 'redirect' ? 'redirect' : 'turn'),
-    [reply],
-  );
+  /** Where she was before this try (the line's reprompt stays up after an error). */
+  const restingPhase = useCallback((): ConversationPhase => (reply?.outcome === 'redirect' ? 'redirect' : 'turn'), [reply]);
 
   const failed = useCallback(
-    (err: unknown) => {
+    (err: unknown, back?: ConversationPhase) => {
       const error = err instanceof ApiError ? err : new ApiError('Something went wrong. Please try again.', 0, 'server');
       setLiveError(error);
       if (error.code === 'conflict') return resync();
-      setPhase(restingPhase());
+      setPhase(back ?? restingPhase());
     },
     [restingPhase, resync],
   );
+
+  /** Her words came back: show them so she can check (and fix) them before they are sent. */
+  const gotWords = useCallback((h: Heard) => {
+    if (!h.transcript.trim()) {
+      setHeard(null);
+      return setPhase('not-heard');
+    }
+    replyId.current = newReplyId(); // one id per reply sent, so a resend is never counted twice
+    setHeard(h);
+    setDraft(h.transcript);
+    setPhase('review');
+  }, []);
 
   const startRecording = useCallback(async () => {
     if (!turn) return;
     stopSpeech();
     setLiveError(null);
-    // A new recording is a new reply. (Only the same recording, sent again after a dropped connection,
-    // reuses its id, so the server never counts it twice.)
-    replyId.current = newReplyId();
+    setHeard(null);
     setPhase('requesting');
     if (mode === 'upload') {
       await recorder.start();
       return;
     }
-    const result = await live.start(turn.id, replyId.current);
+    const result = await live.start(turn.id);
     if (result.ok || result.reason === 'denied') return; // phase follows the mic status
     if (result.reason === 'transport') {
       // Realtime socket blocked (proxy, old browser): record and upload instead, from now on.
@@ -238,58 +219,53 @@ export function useConversation(momentId: MomentId) {
     failed(result.error ?? null);
   }, [failed, live, mode, recorder, stopSpeech, turn]);
 
+  const stopping = useRef(false);
   const stopRecording = useCallback(async () => {
-    if (!turn) return;
-    setPhase('checking');
-    if (mode === 'live') {
-      try {
-        showReply(await live.finish());
-      } catch (err) {
-        failed(err);
+    if (!turn || stopping.current) return;
+    stopping.current = true;
+    setPhase('hearing');
+    try {
+      if (mode === 'live') {
+        gotWords(await live.finish());
+        return;
       }
-      return;
+      const { audio, transcript } = await recorder.stop();
+      gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript }));
+    } catch (err) {
+      failed(err);
+    } finally {
+      stopping.current = false;
     }
-    const { audio, transcript } = await recorder.stop();
-    const input = { turnId: turn.id, audio, transcript, replyId: replyId.current };
-    submit.mutate(input, {
-      onSuccess: showReply,
-      onError: (err) => {
-        // A dropped connection: send the same reply once more (the server never counts it twice).
-        if (err instanceof ApiError && err.code === 'network') {
-          setTimeout(() => submit.mutate(input, { onSuccess: showReply, onError: failed }), RESEND_DELAY_MS);
-          return;
-        }
-        failed(err);
-      },
-    });
-  }, [failed, live, mode, recorder, showReply, submit, turn]);
+  }, [failed, gotWords, listen, live, mode, recorder, turn]);
 
   useEffect(() => {
     stopRef.current = () => void stopRecording();
   }, [stopRecording]);
 
+  /** Send her words (as heard, or as she fixed them) to be checked. */
+  const sendReply = useCallback(() => {
+    if (!turn || !heard || !draft.trim()) return;
+    setLiveError(null);
+    setPhase('checking');
+    const input: SubmitReplyInput = { turnId: turn.id, transcript: draft.trim(), heardToken: heard.heardToken, replyId: replyId.current };
+    const back = (err: unknown) => failed(err, 'review'); // her words stay, to send again
+    submit.mutate(input, {
+      onSuccess: showReply,
+      onError: (err) => {
+        // A dropped connection: send the same reply once more (the server never counts it twice).
+        if (err instanceof ApiError && err.code === 'network') {
+          setTimeout(() => submit.mutate(input, { onSuccess: showReply, onError: back }), RESEND_DELAY_MS);
+          return;
+        }
+        back(err);
+      },
+    });
+  }, [draft, failed, heard, showReply, submit, turn]);
+
   const startOver = useCallback(() => {
     capture.cancel();
     setPhase(restingPhase());
   }, [capture, restingPhase]);
-
-  const nextHint = useCallback(() => {
-    if (!turn || phase !== 'retry') return;
-    setHintError(null);
-    revealHint.mutate(
-      { turnId: turn.id, number: hints.length + 1 },
-      {
-        onSuccess: (h) => {
-          setHints((shown) => (h.number > shown.length ? [...shown, h.text] : shown));
-          setHintsAvailable(h.hintsAvailable);
-        },
-        onError: (err) => {
-          if (err instanceof ApiError && err.code === 'conflict') setHintsAvailable(hints.length);
-          setHintError(err instanceof ApiError && err.code !== 'conflict' ? err.message : null);
-        },
-      },
-    );
-  }, [hints.length, phase, revealHint, turn]);
 
   const goOn = useCallback(() => {
     stopSpeech();
@@ -308,25 +284,32 @@ export function useConversation(momentId: MomentId) {
   return {
     moment: moment.data,
     run,
+    /** This run's lines in order: the moment's and the parent's extra questions. */
+    turns,
     turn,
+    /** How many lines the conversation has, counting an extra question the parent just added. */
+    totalLines: (pendingRun ?? run)?.turnIds.length ?? 0,
     /** What the parent says on this line (her adaptive reply after the line before, else the script). */
     parentLine,
     phase,
     isBaseline,
     quick: run?.kind === 'quick',
     reply,
-    hints,
-    hintsAvailable,
-    hintBusy: revealHint.isPending,
-    hintError,
+    /** Her words as heard, and her (editable) draft of them. */
+    heard,
+    draft,
+    setDraft,
+    edited: heard !== null && draft.trim() !== heard.transcript.trim(),
     speakingParent,
     levels: capture.levels,
     /** What Saaras heard so far (realtime mode). */
     caption: mode === 'live' ? live.caption : recorder.caption,
+    /** Seconds before the recording stops by itself, while she is quiet. */
+    quietLeft: capture.quietLeft,
     micStatus,
     isLoading: moment.isPending || startRun.isPending || (!run && !startRun.isError),
     error: moment.error ?? startRun.error ?? null,
-    actionError: liveError ?? submit.error ?? null,
+    actionError: liveError ?? submit.error ?? listen.error ?? null,
     advancing: false,
     retryLoad: () => {
       void moment.refetch();
@@ -336,7 +319,7 @@ export function useConversation(momentId: MomentId) {
     startRecording,
     stopRecording,
     startOver,
-    nextHint,
+    sendReply,
     goOn,
   };
 }

@@ -1,6 +1,5 @@
 """Feedback names every slip in a reply, each with its own category and its own one-change correction,
-plus the whole reply corrected when there are several. On a retry they stay hidden (the hints lead her
-there); once the line is done (or after three tries) every one of them is shown."""
+plus the whole reply corrected, shown straight away (each line is answered once)."""
 
 from __future__ import annotations
 
@@ -38,7 +37,6 @@ def answer(errors: list[GrammarError], corrected: str | None = None) -> Answer:
         has_mistakes=bool(errors),
         follow_up="Okay, ma'am.",
         errors=errors,
-        hints=[],
         corrected=corrected,
         positives=["Kind"],
         signals=Signals(),
@@ -74,7 +72,7 @@ def test_tidy_keeps_real_distinct_slips_with_clean_categories() -> None:
     ]
     assert 1 + len(result.more_fixes) == MAX_ERRORS
     assert result.corrected == "She will settle quickly. She has a toy."
-    assert len(result.hints) == 3
+    assert result.answer == "She will settle quickly. She has a toy."
     # One slip: no "All together" line (it would repeat the fix), but the answer is her whole reply fixed.
     one = tidy(answer([err("settle", "will settle", "She will settle.")], "She will settle."), "She settle.", CTX)
     assert one.more_fixes == [] and one.corrected is None and one.answer == "She will settle."
@@ -107,7 +105,7 @@ def test_each_fix_is_cut_to_the_sentence_that_changed() -> None:
 
 def reply(learner: TestClient, turn_id: str, text: str) -> dict[str, object]:
     r = learner.post(
-        "/api/tutor/moments/morning-greeting/replies", data={"turn_id": turn_id, "transcript": text}, headers=CSRF
+        "/api/tutor/moments/morning-greeting/replies", json={"turnId": turn_id, "transcript": text}, headers=CSRF
     )
     assert r.status_code == 200, r.text
     body: dict[str, object] = r.json()
@@ -117,10 +115,9 @@ def reply(learner: TestClient, turn_id: str, text: str) -> dict[str, object]:
 def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
     run = learner.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF).json()
     first = run["turnIds"][0]
-    tries = [reply(learner, first, TWO_SLIPS) for _ in range(3)]
-    assert [t["outcome"] for t in tries] == ["retry", "retry", "moved_on"]
-    assert tries[0]["feedback"]["fix"] is None and tries[0]["mistakesCount"] == 2  # type: ignore[index]
-    feedback = tries[2]["feedback"]
+    result = reply(learner, first, TWO_SLIPS)
+    assert result["outcome"] == "corrected" and result["mistakesCount"] == 2
+    feedback = result["feedback"]
     assert feedback["category"] == "tense" and feedback["fix"]["better"] == "Don’t worry, she will settle quickly."  # type: ignore[index]
     assert feedback["moreFixes"] == [  # type: ignore[index]
         {
@@ -131,15 +128,11 @@ def test_reply_and_summary_carry_every_slip(learner: TestClient) -> None:
         }
     ]
     corrected = "Don’t worry, she will settle quickly. She has her favourite toy."
-    assert feedback["corrected"] == corrected and tries[2]["answer"] == corrected  # type: ignore[index]
-    assert tries[2]["reprompt"] == "Let’s keep going. Here is one way to say it:"
-
-    # Every corrected line can be heard.
-    for text in ("She has her favourite toy.", corrected):
-        assert learner.post("/api/tutor/voice", json={"text": text}, headers=CSRF).status_code in (200, 204)
+    assert feedback["corrected"] == corrected and result["answer"] == corrected  # type: ignore[index]
+    assert result["reprompt"] is None
 
     # Finish the run: the summary keeps both slips for that line.
-    run = tries[2]["run"]
+    run = result["run"]
     while not run["completed"]:  # type: ignore[index]
         i = run["turnIndex"]  # type: ignore[index]
         run = reply(learner, run["turnIds"][i], "Thank you, ma'am, I will check.")["run"]  # type: ignore[index]

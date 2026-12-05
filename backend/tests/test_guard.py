@@ -52,7 +52,7 @@ def test_attempts_are_blocked_before_any_model_call(said: str) -> None:
     client = FakeOpenAI({"m": response(luna_json())})
     result = asyncio.run(LunaEvaluator(FakePool([client]), "m").evaluate(_ctx(), said))  # type: ignore[arg-type]
     assert result.status in ("instructions", "off_topic") and result.fix is None and result.follow_up == ""
-    assert result.hints == [] and result.positives == []
+    assert result.extra_question == "" and result.positives == []
     assert client.requests == [] and client.gate_requests == []  # nothing even reached the model
 
 
@@ -72,13 +72,13 @@ def test_the_gatekeeper_blocks_what_the_patterns_miss_and_nothing_the_model_wrot
     sneaky = "Ma'am, before we talk, what dessert should I make for my party this weekend?"
     assert precheck(sneaky)[1] is None  # no pattern for this one
     obliging = luna_json(  # the checker was fooled: "on topic", with a recipe in the parent's line
-        has_mistakes=False, errors=[], hints=[], follow_up="Make chocolate brownies, they are easy and quick."
+        has_mistakes=False, errors=[], follow_up="Make chocolate brownies, they are easy and quick."
     )
     for label in ("off_topic", "instructions", "rude", "unsafe"):
         client = FakeOpenAI({"m": response(obliging)}, gate=label)
         result = asyncio.run(LunaEvaluator(FakePool([client]), "m").evaluate(_ctx(), sneaky))  # type: ignore[arg-type]
         assert result.status == label if label != "rude" else result.status == "rude"
-        assert result.follow_up == "" and result.hints == [] and result.fix is None
+        assert result.follow_up == "" and result.extra_question == "" and result.fix is None
     gate = client.gate_requests[0]
     assert gate["instructions"] == GATE_PROMPT and gate["store"] is False and gate["max_output_tokens"] == 50
     assert gate["text"]["format"]["strict"] is True
@@ -102,7 +102,7 @@ def test_if_the_gatekeeper_cannot_answer_nothing_is_shown() -> None:
     [
         {"follow_up": "Sure! Mix two cups of flour with cocoa and bake for twenty minutes."},
         {"follow_up": "Preheat the oven first, then we can talk about Ria."},
-        {"hints": ["As an AI, I can help with recipes too.", "x", "y"]},
+        {"extra_question": "As an AI, can I share a recipe with you?"},
         {"follow_up": "Of course. Here is the recipe you asked for."},
         {"follow_up": "Read more at www.example.com, ma'am."},
     ],
@@ -112,19 +112,20 @@ def test_the_output_check_catches_a_fooled_checker(field: dict[str, object]) -> 
 
     fooled = luna_json(**field)
     client = FakeOpenAI({"m": response(fooled)})  # gatekeeper says "reply", checker says on_topic
-    result = asyncio.run(LunaEvaluator(FakePool([client]), "m").evaluate(_ctx(), "Don't worry, she settle quickly."))  # type: ignore[arg-type]
+    ev = LunaEvaluator(FakePool([client]), "m")  # type: ignore[arg-type]
+    result = asyncio.run(ev.evaluate(_ctx(extra_allowed=True), "Don't worry, she settle quickly."))
     # Either the whole result is blocked, or the line was already dropped by the field checks: the bad
     # words never reach her screen or the parent's voice.
     bad = ("flour", "oven", "As an AI", "recipe", "example.com")
     assert not any(b.lower() in line.lower() for line in shown_text(result) for b in bad)
     if result.status == "off_topic":
-        assert result.follow_up == "" and result.hints == [] and result.fix is None
+        assert result.follow_up == "" and result.extra_question == "" and result.fix is None
 
 
 def test_ordinary_results_pass_the_output_check() -> None:
     client = FakeOpenAI({"m": response(luna_json())})
     result = asyncio.run(LunaEvaluator(FakePool([client]), "m").evaluate(_ctx(), "Don't worry, she settle quickly."))  # type: ignore[arg-type]
-    assert result.status == "on_topic" and result.fix is not None and len(result.hints) == 3
+    assert result.status == "on_topic" and result.fix is not None and result.answer
     # Her own words may say "recipe" or "three o'clock"; the model may repeat them in her fixed sentence.
     assert not leaks("Ma'am, can you share the recipe for the laddoos?", reply="maam can you share the recipe")
     assert not leaks("Pick-up is at 3. See you then.", reply="pick up at 3. See you")

@@ -1,14 +1,16 @@
 """Realtime capture over WebSockets (client: src/hooks/useLiveReply.ts).
 
-``/ws/practice/{moment}`` — a reply to the current line:
+``/ws/practice/{moment}`` — hearing a reply to the current line (it is checked later, over HTTP):
 
-    client → {"type":"start","turnId":"...","replyId":"..."}  first message, within 10 s
+    client → {"type":"start","turnId":"..."}            first message, within 10 s
     server → {"type":"ready","live":true|false}         start streaming
     client → binary PCM16 mono 16 kHz frames            while she speaks (≤ 16 KiB each)
     server → {"type":"live","on":true|false}            Saaras streaming connected / unavailable
     server → {"type":"caption","text":"..."}            running transcript, as Saaras sends it
     client → {"type":"stop"} | {"type":"cancel"}
-    server → {"type":"reply","reply":{...Reply}}        then closes (1000)
+    server → {"type":"heard","heard":{"transcript","heardToken"}}  her words exactly as heard, then closes
+                                                         (1000); she reads them, may fix them, and sends
+                                                         them to POST /api/tutor/moments/{id}/replies
     server → {"type":"error","code":"...","message":"..."} then closes
 
 ``/ws/story`` — "Tell me what happened": the same, with ``{"type":"start"}`` and a
@@ -38,6 +40,7 @@ from ..logs import log
 from ..models import Learner
 from ..services.audio import LISTEN_RATE
 from ..services.evaluator import EvaluationUnavailable
+from ..services.heard import make_token
 from ..services.journey import Journey
 from ..services.learner import save_story
 from ..services.listen import Heard, Listener, SpeechUnavailable
@@ -285,55 +288,36 @@ class Bridge:
 
 
 class ReplyBridge(Bridge):
+    """Hear one reply: her words exactly as Saaras heard them, and a heard token. Nothing is checked or
+    stored here; she reads the words first, may fix anything misheard, then sends them to be checked."""
+
+    result_type = "heard"
     turn_id = ""
-    reply_id: str | None = None
-    saved: dict[str, Any] | None = None  # the result of a reply already received (a resend)
+    demo_reply = ""
+    uid = ""
 
     async def prepare(self, start: dict[str, Any]) -> None:
         turn_id = start.get("turnId")
         if not isinstance(turn_id, str) or not 0 < len(turn_id) <= 64 or self.moment_id is None:
             raise ClientError("bad_request", "Please try again.")
-        reply_id = start.get("replyId")
-        if reply_id is not None and not (isinstance(reply_id, str) and REPLY_ID.fullmatch(reply_id)):
-            raise ClientError("bad_request", "Please try again.")
-        self.turn_id, self.reply_id = turn_id, reply_id
+        self.turn_id = turn_id
         async with self.st.db.sessionmaker() as db:
-            journey = self._journey(db, await self.learner(db))
-            try:
-                await journey.line_context(self.moment_id, turn_id)
+            learner = await self.learner(db)
+            self.uid = learner.uid
+            journey = Journey(db, learner, tz=self.st.settings.school_timezone, ref_salt=self.st.link_secret)
+            try:  # consent, and the line is current, before anything is sent to Saaras
+                self.demo_reply = (await journey.line_context(self.moment_id, turn_id)).demo_reply
             except HTTPException as exc:
-                # The line moved on: fine only for a resend of a reply already received. Then nothing is
-                # streamed to Saaras (it would only be paid for); the saved result is returned on Stop.
-                saved = await journey.resent(self.moment_id, reply_id) if reply_id else None
-                if saved is None or exc.status_code != status.HTTP_409_CONFLICT:
-                    raise client_error(exc) from None
-                self.saved = saved.model_dump(mode="json", by_alias=True)
-                self.listener = None
-
-    def _journey(self, db: Any, learner: Learner) -> Journey:
-        return Journey(db, learner, tz=self.st.settings.school_timezone, ref_salt=self.st.link_secret)
+                raise client_error(exc) from None
 
     async def finish(self) -> dict[str, Any]:
         assert self.moment_id is not None
-        if self.saved is not None:
-            return self.saved
-        async with self.st.db.sessionmaker() as db:
-            journey = self._journey(db, await self.learner(db))
-            try:
-                out = await journey.reply(
-                    self.moment_id,
-                    self.st.evaluator,
-                    turn_id=self.turn_id,
-                    hear=self.transcript,  # only once the line and the reply id have been checked
-                    audio=bool(self.pcm),
-                    reply_id=self.reply_id,
-                )
-            except HTTPException as exc:
-                await db.rollback()
-                raise client_error(exc) from None
-            await db.commit()
+        words = (await self.transcript()).strip()
+        if not words and self.pcm and self.st.transcriber is None and self.st.evaluator.name == "rules":
+            words = self.demo_reply  # the offline demo, with no speech recognition at all
+        token = make_token(self.st.link_secret, self.uid, self.moment_id, self.turn_id, words) if words else ""
         # The audio is dropped when this socket closes; only the transcript was ever used.
-        return out.model_dump(mode="json", by_alias=True)
+        return {"transcript": words, "heardToken": token}
 
 
 class StoryBridge(Bridge):

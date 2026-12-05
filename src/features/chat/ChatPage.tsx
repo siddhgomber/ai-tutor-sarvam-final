@@ -9,6 +9,7 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
 import { ParentBubble, UserBubble } from '@/features/conversation/ChatBubbles';
 import type { JustFinishedState } from '@/features/conversation/useConversation';
+import { runTurns } from '@/types/tutor';
 
 /** The whole conversation after the last line (fixes folded under her words), then the summary. */
 export default function ChatPage() {
@@ -19,7 +20,7 @@ export default function ChatPage() {
   const back = useBack(`/moments/${momentId}/summary`);
 
   const title = moment.data?.title ?? '';
-  const turns = moment.data ? (run.data ? moment.data.turns.filter((x) => run.data?.turnIds.includes(x.id)) : moment.data.turns) : [];
+  const turns = moment.data ? runTurns(moment.data, run.data) : [];
   const replies = run.data?.replies ?? [];
   const fixes = replies.filter((r) => r.feedback.fix).length;
   // The first fix is open, so she sees what a fix looks like; the rest fold away.

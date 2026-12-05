@@ -1,5 +1,6 @@
 import { apiMode } from '@/api/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SILENCE_STOP_MS, secondsLeft, silenceTracker, waveRms } from '@/lib/audio/silence';
 
 export type RecorderStatus = 'idle' | 'requesting' | 'recording' | 'stopping' | 'denied' | 'unsupported' | 'error';
 
@@ -52,9 +53,20 @@ export function recordingSupported(): boolean {
 /** Only the demo build shows the browser's own (autocorrected) words while she speaks. */
 const SHOW_BROWSER_WORDS = apiMode === 'mock';
 
-export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDurationMs?: number; onMaxDuration?: () => void } = {}) {
+export function useRecorder({
+  maxDurationMs = 60_000,
+  onMaxDuration,
+  onSilence,
+}: {
+  maxDurationMs?: number;
+  onMaxDuration?: () => void;
+  /** Once she has spoken, called after SILENCE_STOP_MS of quiet (to stop by itself). */
+  onSilence?: () => void;
+} = {}) {
   const [status, setStatus] = useState<RecorderStatus>(() => (recordingSupported() ? 'idle' : 'unsupported'));
   const [levels, setLevels] = useState<number[]>(IDLE_LEVELS);
+  /** Seconds left before the auto-stop while she is quiet (null while she speaks). */
+  const [quietLeft, setQuietLeft] = useState<number | null>(null);
   /** Live words while she speaks (browser speech-to-text, where available): final + interim. */
   const [caption, setCaption] = useState('');
 
@@ -68,9 +80,11 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
   const transcript = useRef<string[]>([]);
   const recognitionEnded = useRef<Promise<void>>(Promise.resolve());
   const onMax = useRef(onMaxDuration);
+  const onQuiet = useRef(onSilence);
   useEffect(() => {
     onMax.current = onMaxDuration;
-  }, [onMaxDuration]);
+    onQuiet.current = onSilence;
+  }, [onMaxDuration, onSilence]);
 
   const release = useCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -82,6 +96,7 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
     void audioCtx.current?.close().catch(() => undefined);
     audioCtx.current = null;
     setLevels(IDLE_LEVELS);
+    setQuietLeft(null);
   }, []);
 
   const startMeter = useCallback((media: MediaStream) => {
@@ -89,13 +104,28 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
       const ctx = new AudioContext();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
-      ctx.createMediaStreamSource(media).connect(analyser);
+      const meter = ctx.createAnalyser(); // a longer window for loudness (the auto-stop)
+      meter.fftSize = 2048;
+      const source = ctx.createMediaStreamSource(media);
+      source.connect(analyser);
+      source.connect(meter);
       audioCtx.current = ctx;
       const data = new Uint8Array(analyser.frequencyBinCount);
+      const wave = new Uint8Array(meter.fftSize);
+      const track = silenceTracker();
       let last = 0;
+      let shown: number | null = null;
+      let stopped = false;
       const tick = (now: number) => {
         if (now - last > 66) {
           last = now;
+          const { heard, quietMs } = track(waveRms(meter, wave), now);
+          const left = heard && onQuiet.current ? secondsLeft(quietMs) : null;
+          if (left !== shown) setQuietLeft((shown = left));
+          if (heard && quietMs >= SILENCE_STOP_MS && !stopped && onQuiet.current) {
+            stopped = true;
+            onQuiet.current();
+          }
           analyser.getByteFrequencyData(data);
           const band = Math.floor(data.length / BAR_COUNT);
           setLevels(
@@ -110,7 +140,7 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
       };
       frame.current = requestAnimationFrame(tick);
     } catch {
-      /* the meter is decorative; recording still works without it */
+      /* the meter is decorative (and the auto-stop optional); recording still works without it */
     }
   }, []);
 
@@ -217,5 +247,5 @@ export function useRecorder({ maxDurationMs = 60_000, onMaxDuration }: { maxDura
     [release],
   );
 
-  return { status, levels, caption, start, stop, cancel };
+  return { status, levels, caption, quietLeft, start, stop, cancel };
 }
