@@ -121,5 +121,5 @@ def test_a_reply_that_does_not_fit_the_question_is_a_slip_to_fix() -> None:
     ev = LunaEvaluator(FakePool([FakeOpenAI({"m": response(fit)})]), "m")  # type: ignore[arg-type]
     result = asyncio.run(ev.evaluate(_ctx(), said))
     assert result.status == "on_topic" and result.fix is not None and result.category == "fit"
-    assert result.fix.better == "Yes ma'am, she will be okay." and len(result.hints) == 3
+    assert result.fix.better == "Yes ma'am, she will be okay." and result.answer == "Yes ma'am, she will be okay."
     assert json.loads(fit)["errors"][0]["type"] == "answer fit"

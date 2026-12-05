@@ -15,8 +15,7 @@ from ..schemas import (
     GroupCreateIn,
     GroupJoinIn,
     GroupStatusOut,
-    HintIn,
-    HintOut,
+    HeardOut,
     HomeOut,
     MomentOut,
     OnboardingIn,
@@ -33,6 +32,7 @@ from ..services import groups
 from ..services import learner as svc
 from ..services.content import to_public
 from ..services.evaluator import EvaluationUnavailable
+from ..services.heard import check_token, make_token
 from ..services.journey import Journey
 from ..services.listen import SpeechUnavailable
 from ..services.voice import VoiceUnavailable
@@ -137,42 +137,69 @@ async def _read_audio(request: Request, audio: UploadFile | None) -> tuple[bytes
     return data or None, mime
 
 
-@router.post("/moments/{moment_id}/replies", response_model=ReplyOut)
-async def submit_reply(
+@router.post("/moments/{moment_id}/listen", response_model=HeardOut)
+async def listen_reply(
     moment_id: str,
     request: Request,
     db: DB,
     learner: CurrentLearner,
     turn_id: Annotated[str, Form(max_length=64)],
     transcript: Annotated[str | None, Form(max_length=2000)] = None,
-    reply_id: Annotated[str | None, Form(pattern=REPLY_ID)] = None,
     audio: Annotated[UploadFile | None, File()] = None,
-) -> ReplyOut:
-    """Upload path (spoken replies only). The realtime path is /ws/practice/{id}.
-
-    ``reply_id`` (a UUID the app makes per recording) makes a resend safe: a reply already received returns
-    its saved result and is never checked or counted twice."""
+) -> HeardOut:
+    """Upload path, step 1: her recorded reply → Saaras' words, exactly as heard, and a heard token. She
+    reads them, may fix anything misheard, and sends them to /replies. Nothing is checked or stored here.
+    (The realtime path does the same on /ws/practice/{id}.)"""
     limit(request, "replies", f"learner:{learner.id}")
     data, mime = await _read_audio(request, audio)
-
-    async def hear() -> str:  # only once consent, the line and the reply id have been checked
-        return await _transcript(request, data, mime, transcript)
-
-    return await journey(request, db, learner).reply(
-        moment_id,
-        state(request).evaluator,
-        turn_id=turn_id,
-        hear=hear,
-        audio=data is not None,
-        reply_id=reply_id,
-    )
+    j = journey(request, db, learner)
+    ctx = await j.line_context(moment_id, turn_id)  # consent, and the line is current, before Saaras
+    st = state(request)
+    words = (await _transcript(request, data, mime, transcript)).strip()
+    if not words and data is not None and st.transcriber is None and st.evaluator.name == "rules":
+        words = ctx.demo_reply  # the offline demo, with no speech recognition at all
+    if not words:
+        return HeardOut(transcript="", heard_token="")
+    token = make_token(st.link_secret, learner.uid, moment_id, turn_id, words)
+    return HeardOut(transcript=words, heard_token=token)
 
 
-@router.post("/moments/{moment_id}/hints", response_model=HintOut)
-async def reveal_hint(moment_id: str, body: HintIn, request: Request, db: DB, learner: CurrentLearner) -> HintOut:
-    """She tapped "Hint" after a reply with a slip: the next hint (text only, never spoken)."""
+class ReplyIn(Camel):
+    turn_id: str = Field(min_length=1, max_length=64)
+    transcript: str = Field(max_length=2000)
+    heard_token: str | None = Field(default=None, max_length=120)
+    reply_id: str | None = Field(default=None, pattern=REPLY_ID)
+
+
+@router.post("/moments/{moment_id}/replies", response_model=ReplyOut)
+async def submit_reply(moment_id: str, body: ReplyIn, request: Request, db: DB, learner: CurrentLearner) -> ReplyOut:
+    """Step 2: the words she read (and maybe fixed) are checked once, and the conversation goes on.
+
+    ``heard_token`` (from /listen or the socket) shows she said it: required whenever the server has speech
+    recognition, so typed text can never be sent without speaking first. If she changed the words, the reply
+    is stored as typed. Every guard runs on what she sends, edited or not. ``reply_id`` (a UUID the app makes
+    per reply) makes a resend safe: a reply already received returns its saved result, never checked twice."""
     limit(request, "replies", f"learner:{learner.id}")
-    return await journey(request, db, learner).hint(moment_id, body.turn_id, body.number)
+    st = state(request)
+    j = journey(request, db, learner)
+    if body.reply_id and (saved := await j.resent(moment_id, body.reply_id)) is not None:
+        return saved
+    edited = False
+    if body.heard_token:
+        checked = check_token(st.link_secret, learner.uid, moment_id, body.turn_id, body.heard_token, body.transcript)
+        if checked is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Please record your reply again.")
+        edited = checked
+    elif st.transcriber is not None or st.evaluator.name != "rules":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Please record your reply again.")
+    return await j.reply(
+        moment_id,
+        st.evaluator,
+        turn_id=body.turn_id,
+        transcript=body.transcript,
+        typed=edited,
+        reply_id=body.reply_id,
+    )
 
 
 @router.get("/moments/{moment_id}/summary", response_model=SummaryOut)

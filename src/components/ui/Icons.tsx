@@ -230,6 +230,13 @@ export const RetryIcon = (p: IconProps) => (
     <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4h4" />
   </Icon>
 );
+/** A paper plane: send her words to be checked. */
+export const SendIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M21 3 10 14" />
+    <path d="m21 3-7 18-4-7-7-4Z" />
+  </Icon>
+);
 export const ChevronDownIcon = (p: IconProps) => (
   <Icon strokeWidth={2.4} {...p}>
     <path d="m6 9 6 6 6-6" />

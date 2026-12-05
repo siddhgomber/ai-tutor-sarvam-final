@@ -3,14 +3,16 @@ import { apiMode } from '@/api/client';
 import { notifySessionLost } from '@/api/session';
 import { ApiError } from '@/api/types';
 import { IDLE_LEVELS, barLevels, getAudioContext, loadRecorderWorklet, webAudioSupported } from '@/lib/audio/context';
+import { SILENCE_STOP_MS, secondsLeft, silenceTracker, waveRms } from '@/lib/audio/silence';
 import type * as z from 'zod/mini';
-import { ReplySchema, StorySchema, type MomentId, type Reply, type Story } from '@/types/tutor';
+import { HeardSchema, StorySchema, type Heard, type MomentId, type Story } from '@/types/tutor';
 import type { RecorderStatus } from './useRecorder';
 
 /**
  * Realtime reply capture: the microphone is downsampled to PCM16 16 kHz by an AudioWorklet and
  * streamed over a WebSocket *while the teacher speaks*. The backend relays it to Sarvam Saaras for
- * live captions, so when they tap Stop the transcript is ready and GPT-6 Luna checks it — nothing to upload.
+ * live captions, so when they tap Stop (or stay quiet for 5 s) her words are ready at once — nothing
+ * to upload. She reads them (and may fix them) before they are sent to be checked.
  *
  * Protocol: backend/src/ai_tutor/api/practice_ws.py. The socket carries the HttpOnly session cookie
  * (same origin), never the uid.
@@ -19,7 +21,7 @@ import type { RecorderStatus } from './useRecorder';
 export type StartResult = { ok: true } | { ok: false; reason: 'denied' | 'transport' | 'error'; error?: ApiError };
 
 const CONNECT_TIMEOUT_MS = 8_000;
-const RESULT_TIMEOUT_MS = 90_000; // hearing again from the recording (if the stream dropped) + checking
+const RESULT_TIMEOUT_MS = 60_000; // hearing again from the recording, if the stream dropped
 const SERVER_CODES: Record<string, ApiError['code']> = {
   conflict: 'conflict',
   not_found: 'not_found',
@@ -45,9 +47,9 @@ function socketUrl(path: string): string {
 }
 
 interface ServerMessage {
-  type: 'ready' | 'live' | 'caption' | 'reply' | 'story' | 'error';
+  type: 'ready' | 'live' | 'caption' | 'heard' | 'story' | 'error';
   text?: string;
-  reply?: unknown;
+  heard?: unknown;
   story?: unknown;
   code?: string;
   message?: string;
@@ -56,13 +58,14 @@ interface ServerMessage {
 interface CaptureOptions {
   maxDurationMs?: number;
   onMaxDuration?: () => void;
+  /** Once she has spoken, called after SILENCE_STOP_MS of quiet (to stop by itself). */
+  onSilence?: () => void;
 }
 
-/** A reply to the current line over /ws/practice/{moment}. */
+/** Hearing a reply to the current line over /ws/practice/{moment}: her words exactly as heard. */
 export function useLiveReply(momentId: MomentId, options: CaptureOptions = {}) {
-  const capture = useLiveCapture<Reply>(`/ws/practice/${encodeURIComponent(momentId)}`, 'reply', ReplySchema, options);
-  /** `replyId`: one id per recording, so a resend is never checked or counted twice. */
-  return { ...capture, start: (turnId: string, replyId?: string) => capture.start(replyId ? { turnId, replyId } : { turnId }) };
+  const capture = useLiveCapture<Heard>(`/ws/practice/${encodeURIComponent(momentId)}`, 'heard', HeardSchema, options);
+  return { ...capture, start: (turnId: string) => capture.start({ turnId }) };
 }
 
 /** "Tell me what happened" over /ws/story (up to two minutes). */
@@ -72,17 +75,19 @@ export function useLiveStory(options: CaptureOptions = {}) {
 }
 
 const serverError = (m: ServerMessage) =>
-  new ApiError(m.message || 'Couldn’t check that reply. Please try again.', 0, SERVER_CODES[m.code ?? ''] ?? 'server');
+  new ApiError(m.message || 'Couldn’t hear that just now. Please try again.', 0, SERVER_CODES[m.code ?? ''] ?? 'server');
 
 function useLiveCapture<T>(
   path: string,
-  resultKey: 'reply' | 'story',
+  resultKey: 'heard' | 'story',
   schema: z.ZodMiniType<T>,
-  { maxDurationMs = 60_000, onMaxDuration }: CaptureOptions = {},
+  { maxDurationMs = 60_000, onMaxDuration, onSilence }: CaptureOptions = {},
 ) {
   const [status, setStatus] = useState<RecorderStatus>('idle');
   const [levels, setLevels] = useState<number[]>(IDLE_LEVELS);
   const [caption, setCaption] = useState('');
+  /** Seconds left before the auto-stop while she is quiet (null while she speaks). */
+  const [quietLeft, setQuietLeft] = useState<number | null>(null);
 
   const socket = useRef<WebSocket | null>(null);
   const media = useRef<MediaStream | null>(null);
@@ -92,9 +97,11 @@ function useLiveCapture<T>(
   const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<{ resolve: (r: T) => void; reject: (e: ApiError) => void } | null>(null);
   const onMax = useRef(onMaxDuration);
+  const onQuiet = useRef(onSilence);
   useEffect(() => {
     onMax.current = onMaxDuration;
-  }, [onMaxDuration]);
+    onQuiet.current = onSilence;
+  }, [onMaxDuration, onSilence]);
 
   /** Stop the microphone and the audio graph (the socket may stay open for the result). */
   const releaseMic = useCallback(() => {
@@ -109,6 +116,7 @@ function useLiveCapture<T>(
     media.current?.getTracks().forEach((track) => track.stop());
     media.current = null;
     setLevels(IDLE_LEVELS);
+    setQuietLeft(null);
   }, []);
 
   const closeSocket = useCallback((cancel: boolean) => {
@@ -193,6 +201,8 @@ function useLiveCapture<T>(
       const source = context.createMediaStreamSource(stream);
       const analyser = context.createAnalyser();
       analyser.fftSize = 64;
+      const meter = context.createAnalyser(); // a longer window for loudness (the auto-stop)
+      meter.fftSize = 2048;
       const node = new AudioWorkletNode(context, 'pcm-recorder');
       const mute = context.createGain();
       mute.gain.value = 0;
@@ -200,17 +210,29 @@ function useLiveCapture<T>(
         if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
       };
       source.connect(analyser);
+      source.connect(meter);
       source.connect(node);
       node.connect(mute).connect(context.destination);
       recorder.current = node;
-      nodes.current = [source, analyser, node, mute];
+      nodes.current = [source, analyser, meter, node, mute];
 
       const data = new Uint8Array(analyser.frequencyBinCount);
+      const wave = new Uint8Array(meter.fftSize);
+      const track = silenceTracker();
       let last = 0;
+      let shown: number | null = null;
+      let stopped = false;
       const tick = (now: number) => {
         if (now - last > 66) {
           last = now;
           setLevels(barLevels(analyser, data));
+          const { heard, quietMs } = track(waveRms(meter, wave), now);
+          const left = heard && onQuiet.current ? secondsLeft(quietMs) : null;
+          if (left !== shown) setQuietLeft((shown = left));
+          if (heard && quietMs >= SILENCE_STOP_MS && !stopped && onQuiet.current) {
+            stopped = true;
+            onQuiet.current();
+          }
         }
         frame.current = requestAnimationFrame(tick);
       };
@@ -222,7 +244,7 @@ function useLiveCapture<T>(
     [closeSocket, maxDurationMs, path, releaseMic, resultKey, schema],
   );
 
-  /** Stop speaking: flush the last audio, ask for the result, resolve with the checked reply. */
+  /** Stop speaking: flush the last audio, ask for the result, resolve with what was heard. */
   const finish = useCallback(async (): Promise<T> => {
     const ws = socket.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -240,7 +262,7 @@ function useLiveCapture<T>(
     ws.send(JSON.stringify({ type: 'stop' }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ApiError('Couldn’t check that reply. Please try again.', 0, 'unavailable')), RESULT_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new ApiError('Couldn’t hear that just now. Please try again.', 0, 'unavailable')), RESULT_TIMEOUT_MS);
     });
     try {
       return await Promise.race([result, timeout]);
@@ -270,5 +292,5 @@ function useLiveCapture<T>(
     [closeSocket, releaseMic],
   );
 
-  return { status, levels, caption, start, finish, cancel };
+  return { status, levels, caption, quietLeft, start, finish, cancel };
 }

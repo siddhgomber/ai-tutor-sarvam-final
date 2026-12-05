@@ -108,20 +108,20 @@ class Feedback(Camel):
     natural: str | None = None  # optional: how a fluent speaker might say it ("…she will settle in quickly.")
 
 
-# What a reply led to:
-#   not_heard  nothing usable was said (nothing stored)
-#   redirect   not a reply to the parent (a fixed text asks her to reply to the parent again)
-#   retry      a reply with a grammar slip: she tries the same line again (text reprompt, hints)
-#   next       no slip: the coach praises her and the parent says the next line
-#   moved_on   the third try still had a slip: the answer is shown and the conversation moves on
-ReplyOutcome = Literal["not_heard", "redirect", "retry", "next", "moved_on"]
+# What a reply led to (each line is answered once):
+#   not_heard  nothing usable was said (nothing stored): she says it again
+#   redirect   not a reply to the parent, or rude (a fixed text asks her to say it again)
+#   next       no slip: "Well said!" and the parent says the next line
+#   corrected  a slip: she sees her reply corrected, the conversation goes on with the corrected reply,
+#              and the parent asks one extra question while the conversation has under 15 lines
+ReplyOutcome = Literal["not_heard", "redirect", "next", "corrected"]
 
 
 class ReplyOut(Camel):
     id: int | None  # null when nothing was stored (not heard, or not a reply to the parent)
     turn_id: str
     transcript: str
-    feedback: Feedback  # on a retry the slips are not sent: the hints lead her to them
+    feedback: Feedback
     attempt: int
     typed: bool = False
     # After another try: the words she now says right that she slipped on last attempt
@@ -131,35 +131,27 @@ class ReplyOut(Camel):
     # redirect only: "rude" (asked to speak with compassion) or "off_topic" (asked to reply to the parent)
     redirect_reason: Literal["off_topic", "rude"] | None = None
     mistakes_count: int = 0
-    tries_left: int = 0
-    # Hints on this line (retry only): how many she may reveal, how many she has, and their texts.
-    hints_available: int = 0
-    hints_used: int = 0
-    hints: list[str] = []
-    answer: str | None = None  # moved_on: her reply with every slip fixed
-    follow_up: str | None = None  # the parent's next line, said aloud (next and moved_on)
+    answer: str | None = None  # corrected: her reply with every slip fixed (the conversation goes on with it)
+    added_line: bool = False  # corrected: the parent asks one extra question (the conversation got longer)
+    follow_up: str | None = None  # the parent's next line, said aloud (next and corrected)
     # The run after this reply (heard replies). The app shows it once she taps Continue.
     run: RunOut | None = None
 
 
-class HintIn(Camel):
-    turn_id: str = Field(min_length=1, max_length=64)
-    number: int = Field(ge=1, le=4)
+class HeardOut(Camel):
+    """What she said, before it is checked: Saaras' words exactly, for her to read, edit if they were
+    misheard, and send. ``heard_token`` shows the server heard her say it (it is needed to send it)."""
 
-
-class HintOut(Camel):
-    number: int
-    text: str
-    is_answer: bool  # hint 4: her reply, corrected
-    hints_used: int
-    hints_available: int
+    transcript: str
+    heard_token: str
 
 
 class RunOut(Camel):
     moment_id: str
     run_number: int
     turn_index: int
-    turn_ids: list[str]  # this run's lines (they depend on its hidden level, or "Rehearse now")
+    turn_ids: list[str]  # this run's lines (they depend on its hidden level, or "Rehearse now"), extras included
+    extra_turns: list[TurnOut] = []  # the extra questions the parent asked in this run (not in the lesson)
     kind: Literal["full", "quick"]
     replies: list[ReplyOut]
     completed: bool

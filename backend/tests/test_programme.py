@@ -232,12 +232,14 @@ def test_audio_is_never_stored_only_the_transcript(app_client: TestClient, setti
     enter(app_client)
     app_client.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
     audio = b"RIFF-fake-wav-bytes"
-    r = app_client.post(
-        "/api/tutor/moments/morning-greeting/replies",
+    heard = app_client.post(
+        "/api/tutor/moments/morning-greeting/listen",
         data={"turn_id": "mg-1"},
         files={"audio": ("r.wav", audio, "audio/wav")},
         headers=CSRF,
     ).json()
+    body = {"turnId": "mg-1", "transcript": heard["transcript"], "heardToken": heard["heardToken"]}
+    r = app_client.post("/api/tutor/moments/morning-greeting/replies", json=body, headers=CSRF).json()
     assert r["feedback"]["heard"] and "hasRecording" not in r
     assert app_client.get(f"/api/tutor/replies/{r['id']}/recording").status_code in (403, 404)
 

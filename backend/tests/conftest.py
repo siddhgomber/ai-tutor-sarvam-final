@@ -109,19 +109,25 @@ def admin(client: TestClient, settings: Settings) -> TestClient:
 def play_through(
     client: TestClient, moment_id: str, transcripts: dict[int, str] | None = None, quick: bool = False
 ) -> None:
-    """Reply to every line until the run is complete. A reply with a slip is tried again (up to three
-    tries, then the conversation moves on by itself), just as in the app."""
+    """Reply to every line until the run is complete, just as in the app: record (her words come back with
+    a heard token), then send them to be checked. A reply with a slip is corrected and the parent asks one
+    extra question, so the conversation can get longer (never more than 15 lines)."""
     run = client.post(f"/api/tutor/moments/{moment_id}/run", json={"quick": quick}, headers=CSRF).json()
     while not run["completed"]:
         i = run["turnIndex"]
-        data = {"turn_id": run["turnIds"][i]}
-        files = None
+        turn = run["turnIds"][i]
+        data = {"turn_id": turn}
         if transcripts and i in transcripts:
             data["transcript"] = transcripts[i]
-        else:
-            files = {"audio": ("reply.webm", b"fake-audio", "audio/webm")}
-        r = client.post(f"/api/tutor/moments/{moment_id}/replies", data=data, files=files, headers=CSRF)
+        files = {"audio": ("reply.webm", b"fake-audio", "audio/webm")}
+        heard = client.post(f"/api/tutor/moments/{moment_id}/listen", data=data, files=files, headers=CSRF)
+        assert heard.status_code == 200, heard.text
+        said = heard.json()
+        assert said["transcript"] and said["heardToken"], said
+        body = {"turnId": turn, "transcript": said["transcript"], "heardToken": said["heardToken"]}
+        r = client.post(f"/api/tutor/moments/{moment_id}/replies", json=body, headers=CSRF)
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["outcome"] in ("retry", "next", "moved_on"), body
+        assert body["outcome"] in ("next", "corrected"), body
         run = body["run"]
+        assert len(run["turnIds"]) <= 15

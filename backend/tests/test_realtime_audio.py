@@ -125,7 +125,8 @@ def audio_client(settings: Settings, synth: FakeSynth) -> Iterator[TestClient]:
 
 
 def speak(c: TestClient, start: dict[str, Any], frames: int = 5) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """One reply over the socket: the events before the result, and the result message."""
+    """One reply over the socket: the events before the result, and the result message (her words as
+    heard, or an error)."""
     with c.websocket_connect("/ws/practice/morning-greeting", headers=ORIGIN) as ws:
         ws.send_text(json.dumps({"type": "start", **start}))
         assert ws.receive_json()["type"] == "ready"
@@ -133,7 +134,7 @@ def speak(c: TestClient, start: dict[str, Any], frames: int = 5) -> tuple[list[d
             ws.send_bytes(FRAME)
         ws.send_text(json.dumps({"type": "stop"}))
         events = []
-        while (msg := ws.receive_json())["type"] not in ("reply", "error"):
+        while (msg := ws.receive_json())["type"] not in ("heard", "error"):
             events.append(msg)
     return events, msg
 
@@ -238,14 +239,14 @@ def test_only_the_parent_is_ever_voiced(audio_client: TestClient, synth: FakeSyn
     assert turn["hint"]["kind"] == "sentence" and voiced(turn["hint"]["text"]) == 404
     for phrase in moment["lesson"]["phrases"]:
         assert voiced(phrase["text"]) == 404
-    for _ in range(3):
-        last = audio_client.post(
-            "/api/tutor/moments/morning-greeting/replies", data={"turn_id": "mg-1", "transcript": SAID}, headers=CSRF
-        ).json()
-    assert last["outcome"] == "moved_on" and voiced(last["answer"]) == 404
+    last = audio_client.post(
+        "/api/tutor/moments/morning-greeting/replies", json={"turnId": "mg-1", "transcript": SAID}, headers=CSRF
+    ).json()
+    assert last["outcome"] == "corrected" and voiced(last["answer"]) == 404  # her corrected reply: VANI's
     assert voiced("Lovely! That was very well said.") == 404  # the old spoken praise
-    # The parent's adaptive reply is voiced, in the parent's voice.
+    # The parent's adaptive reply (a reaction and the extra question) is voiced, in the parent's voice.
     assert last["followUp"] and voiced(last["followUp"]) == 200
+    assert voiced(last["run"]["extraTurns"][0]["parentLine"]) == 200
     assert synth.calls[-1][1].voice == "roopa_en_conversational"
     assert {p.voice for _, p in synth.calls} == {"roopa_en_conversational"}
 
@@ -311,27 +312,36 @@ def test_sentences_are_split_for_the_cache() -> None:
 # ---- realtime practice socket (Saaras streaming) --------------------------------------------------
 
 
-def test_socket_streams_captions_and_returns_feedback(audio_client: TestClient) -> None:
-    events, msg = speak(audio_client, {"turnId": "mg-1", "replyId": "11111111-aaaa"}, frames=10)
+def send_heard(c: TestClient, turn: str, heard: dict[str, Any], text: str | None = None) -> dict[str, Any]:
+    words = heard["transcript"] if text is None else text
+    body = {"turnId": turn, "transcript": words, "heardToken": heard["heardToken"]}
+    r = c.post("/api/tutor/moments/morning-greeting/replies", json=body, headers=CSRF)
+    assert r.status_code == 200, r.text
+    return r.json()  # type: ignore[no-any-return]
+
+
+def test_socket_streams_captions_and_returns_her_words_to_check(audio_client: TestClient) -> None:
+    events, msg = speak(audio_client, {"turnId": "mg-1"}, frames=10)
     assert {"type": "live", "on": True} in events
     captions = [e["text"] for e in events if e["type"] == "caption"]
     assert captions == ["Good morning.", "Good morning. Don’t worry,"]
-    reply = msg["reply"]
+    heard = msg["heard"]
+    assert heard["transcript"] == SAID and heard["heardToken"]  # exactly as heard; nothing checked yet
+    assert audio_client.get("/api/tutor/moments/morning-greeting/run").json()["replies"] == []
+    reply = send_heard(audio_client, "mg-1", heard)
     assert reply["turnId"] == "mg-1" and reply["attempt"] == 1 and reply["transcript"] == SAID
-    # A slip: she tries again. The fix stays hidden (the hints lead her to it), nothing is said aloud.
-    assert reply["outcome"] == "retry" and reply["feedback"]["fix"] is None and "spoken" not in reply
-    assert reply["reprompt"].startswith("Almost!") and reply["mistakesCount"] == 1 and reply["triesLeft"] == 2
-    assert reply["hintsAvailable"] == 3  # level 5 - 1 = 4 → (10 - 4) // 2
-    run = audio_client.get("/api/tutor/moments/morning-greeting/run").json()
-    assert run["replies"][0]["transcript"] == SAID and run["turnIndex"] == 0
+    # A slip: her reply corrected straight away and one extra question; nothing of VANI's is said aloud.
+    assert reply["outcome"] == "corrected" and reply["feedback"]["fix"] and "spoken" not in reply
+    assert reply["answer"] == "Good morning. Don’t worry, she will settle quickly." and reply["typed"] is False
+    assert reply["addedLine"] and reply["run"]["turnIndex"] == 1
 
 
-def test_socket_resend_returns_the_saved_result(audio_client: TestClient) -> None:
-    _, first = speak(audio_client, {"turnId": "mg-1", "replyId": "22222222-bbbb"})
-    _, again = speak(audio_client, {"turnId": "mg-1", "replyId": "22222222-bbbb"})
-    assert again["reply"] == first["reply"]
+def test_socket_words_can_be_fixed_before_they_are_checked(audio_client: TestClient) -> None:
+    _, msg = speak(audio_client, {"turnId": "mg-1"})
+    reply = send_heard(audio_client, "mg-1", msg["heard"], GOOD)  # Saaras misheard: she fixed it
+    assert reply["outcome"] == "next" and reply["transcript"] == GOOD and reply["typed"] is True
     run = audio_client.get("/api/tutor/moments/morning-greeting/run").json()
-    assert len([r for r in run["replies"] if r["turnId"] == "mg-1"]) == 1 and run["replies"][0]["attempt"] == 1
+    assert len(run["replies"]) == 1 and run["turnIndex"] == 1
 
 
 def test_socket_without_stream_transcribes_the_recording(settings: Settings) -> None:
@@ -340,9 +350,10 @@ def test_socket_without_stream_transcribes_the_recording(settings: Settings) -> 
         enter(c)
         c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
         events, msg = speak(c, {"turnId": "mg-1"}, frames=1)
-    assert {"type": "live", "on": False} in events
-    assert transcriber.calls == ["audio/wav"] and msg["reply"]["transcript"] == GOOD
-    assert msg["reply"]["outcome"] == "next" and msg["reply"]["run"]["turnIndex"] == 1
+        assert {"type": "live", "on": False} in events
+        assert transcriber.calls == ["audio/wav"] and msg["heard"]["transcript"] == GOOD
+        reply = send_heard(c, "mg-1", msg["heard"])
+        assert reply["outcome"] == "next" and reply["run"]["turnIndex"] == 1
 
 
 def test_socket_speech_service_down_is_a_retry(settings: Settings) -> None:
@@ -358,7 +369,7 @@ def test_socket_offline_mode_uses_the_demo_reply(settings: Settings) -> None:
         enter(c)
         c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
         _, msg = speak(c, {"turnId": "mg-1"}, frames=1)
-    assert msg["reply"]["feedback"]["heard"] is True  # rules evaluator: audio → demo reply
+    assert msg["heard"]["transcript"] and msg["heard"]["heardToken"]  # rules evaluator: audio → demo reply
 
 
 def test_socket_only_fillers_is_not_heard(settings: Settings) -> None:
@@ -366,7 +377,8 @@ def test_socket_only_fillers_is_not_heard(settings: Settings) -> None:
         enter(c)
         c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
         _, msg = speak(c, {"turnId": "mg-1"}, frames=1)
-        assert msg["reply"]["feedback"]["heard"] is False and msg["reply"]["outcome"] == "not_heard"
+        reply = send_heard(c, "mg-1", msg["heard"])
+        assert reply["feedback"]["heard"] is False and reply["outcome"] == "not_heard"
         assert c.get("/api/tutor/moments/morning-greeting/run").json()["turnIndex"] == 0
 
 
@@ -392,7 +404,7 @@ def test_socket_security(audio_client: TestClient) -> None:
     [
         ({"type": "start", "turnId": "mg-2"}, "conflict"),
         ({"type": "start", "turnId": ""}, "bad_request"),
-        ({"type": "start", "turnId": "mg-1", "replyId": "bad id!"}, "bad_request"),
+        ({"type": "start", "turnId": 5}, "bad_request"),
         ({"type": "hello"}, "bad_request"),
     ],
 )
@@ -519,7 +531,7 @@ def test_socket_falls_back_when_the_stream_is_incomplete(settings: Settings) -> 
         enter(c)
         c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
         _, msg = speak(c, {"turnId": "mg-1"}, frames=2)
-    assert transcriber.calls == ["audio/wav"] and msg["reply"]["transcript"] == GOOD
+    assert transcriber.calls == ["audio/wav"] and msg["heard"]["transcript"] == GOOD
 
 
 def test_long_recordings_are_split_at_a_quiet_moment() -> None:
@@ -594,11 +606,8 @@ def luna_json(**over: Any) -> str:
                 "fixed_sentence": "Don't worry, she will settle quickly.",
             }
         ],
-        "hints": [
-            "Think about when this will happen.",
-            "Look at the verb after 'she'.",
-            "Change 'she settle' so it talks about later: she will settle.",  # gives the answer away
-        ],
+        "extra_question": "Did she have her breakfast this morning?",
+        "extra_starters": ["Yes ma'am, she had...", "She ate"],
         "corrected": None,
         "positives": ["You reassured her"],
         "signals": {"fillers": 1, "answered": True, "polite": True, "intelligible": True},
@@ -683,10 +692,11 @@ def test_luna_request_is_private_strict_and_fenced() -> None:
     content = req["input"][0]["content"]
     fence = content.split("<<<")[1].split(">>>")[0]
     assert content.count(f"<<<{fence}>>>") == 3  # once in the notice, twice around her words
-    # The result: the slip, hints that never give the answer, the parent's line kept for later.
+    # The result: the slip, her reply corrected, and the parent's line.
     assert result.fix is not None and result.fix.better == "Don't worry, she will settle quickly."
-    assert result.category == "tense" and len(result.hints) == 3
-    assert "she will settle" not in result.hints[2].lower()  # swapped for a fixed hint
+    assert result.category == "tense" and not hasattr(result, "hints")
+    assert result.extra_question == "" and result.extra_starters == []  # the app said no extra question
+    assert "EXTRA QUESTION ALLOWED IF HER REPLY HAS A MISTAKE: no" in content
     assert result.follow_up == "That's a relief! Thank you. What will she do first today?"
     assert result.answer == "Don't worry, she will settle quickly." and result.fillers == 1
 
@@ -695,10 +705,11 @@ def test_luna_clean_reply_and_the_parent_speaks_english_only() -> None:
     from ai_tutor.services.evaluator import ANSWER_SCHEMA, LunaEvaluator
 
     assert "spoken" not in ANSWER_SCHEMA["properties"]  # VANI writes; nothing of hers is said aloud
-    clean = luna_json(has_mistakes=False, errors=[], hints=["x"], follow_up="Accha, theek hai ma'am.")
+    clean = luna_json(has_mistakes=False, errors=[], follow_up="Accha, theek hai ma'am.")
     ev = LunaEvaluator(FakePool([FakeOpenAI({"m": response(clean)})]), "m")  # type: ignore[arg-type]
-    result = asyncio.run(ev.evaluate(_ctx(), "Don't worry, she will settle quickly."))
-    assert result.fix is None and result.hints == [] and not hasattr(result, "spoken")
+    result = asyncio.run(ev.evaluate(_ctx(extra_allowed=True), "Don't worry, she will settle quickly."))
+    assert result.fix is None and not hasattr(result, "spoken")
+    assert result.extra_question == "" and result.answer is None  # no slip: no extra question
     assert result.follow_up == "Thank you. What will she do first today?"  # Hindi line → the planned line
     assert result.positives[-1] == "No grammar mistakes. Well said!"
 
@@ -739,8 +750,33 @@ def test_luna_guardrails() -> None:
     assert asyncio.run(ev.evaluate(_ctx(), "Don't worry, she settle quickly.")).fix is None
 
 
-def test_hints_and_retry_positives_never_name_a_corrected_word() -> None:
-    from ai_tutor.services.evaluator import GrammarError, gives_away, tidy_hints, tidy_positives
+def test_after_a_slip_the_parent_asks_one_safe_extra_question() -> None:
+    from ai_tutor.services.evaluator import EXTRA_QUESTION_LINE, LunaEvaluator
+
+    def check(**over: Any) -> Any:
+        client = FakeOpenAI({"m": response(luna_json(**over))})
+        ev = LunaEvaluator(FakePool([client]), "m")  # type: ignore[arg-type]
+        result = asyncio.run(ev.evaluate(_ctx(extra_allowed=True), "Don't worry, she settle quickly."))
+        assert "EXTRA QUESTION ALLOWED IF HER REPLY HAS A MISTAKE: yes" in client.requests[0]["input"][0]["content"]
+        return result
+
+    good = check()
+    assert good.extra_question == "Did she have her breakfast this morning?"
+    assert good.extra_starters == ["Yes ma'am, she had…", "She ate…"]  # always end with "…": never a whole answer
+    assert good.answer == "Don't worry, she will settle quickly."
+    for bad in (
+        "Kya usne khana khaya?",  # not English
+        "Did she eat? Also, your grammar was wrong.",  # coaching
+        "Tell me about her breakfast.",  # not a question
+        "Thank you. What will she do first today?",  # the planned line
+        "",
+    ):
+        assert check(extra_question=bad).extra_question == EXTRA_QUESTION_LINE
+    assert check(extra_starters=[]).extra_starters == ["Yes, ma'am…", "Actually, ma'am…"]
+
+
+def test_praise_never_names_a_corrected_word() -> None:
+    from ai_tutor.services.evaluator import GrammarError, gives_away, tidy_positives
 
     come = [
         GrammarError(original="he come", correction="he came", type="tense", explanation="x", fixed_sentence="He came.")
@@ -761,8 +797,6 @@ def test_hints_and_retry_positives_never_name_a_corrected_word() -> None:
     assert gives_away("Add 'the' before principal.", article)  # a small word, but quoted
     assert not gives_away("Look at the words before 'principal'.", article)  # an everyday word, not quoted
     assert not gives_away("Think about when this happened.", come)
-    hints = tidy_hints(["Think about the time.", "Say came instead of come.", "Use came."], come)
-    assert hints[0] == "Think about the time." and all("came" not in h for h in hints)
     assert tidy_positives(["You used came well", "Kind"], come) == ["Kind"]
 
 
