@@ -6,7 +6,8 @@ A private English speaking coach for EuroKids teachers, inside Buddy's World. Te
 real moments with parents — drop-off, pick-up, parent meetings, worried parents — in a 15-day
 programme: a short Learn step, a voice role-play with an AI parent who answers what she actually
 said, a hint before she replies, her reply corrected straight away when she slips (and one more
-question from the parent, so she gets another go), never a grade, never an accent judgement. Only she sees her practice. Her voice goes live to Sarvam Saaras for transcription
+question from the parent, so she gets another go), and a private English score out of 100 that a short
+spoken check sets and her conversations move. No grades, never an accent judgement. Only she sees her practice. Her voice goes live to Sarvam Saaras for transcription
 and is **never recorded or stored** — only transcripts are saved.
 
 **The stack:** Sarvam **Saaras v4** hears her (speech to text, verbatim, Indian English) → OpenAI
@@ -175,6 +176,22 @@ npm run test:e2e     # Playwright + axe accessibility checks (mock build)
   valid 10 minutes, `services/heard.py`), so typed text can never be checked without speaking first;
   an edited reply is stored as typed, and every guard runs on what she sends. Each reply carries a
   reply id, so a resend after a dropped connection is never checked or counted twice.
+- **English score (10–100):** a new teacher starts with a 2–3 minute spoken English check (it replaces
+  the old first chat; "Do it later" leaves an invitation on Home and Progress). Six questions from a bank
+  of 20 at five levels; the first is easy and each next one is the unused question closest to her current
+  estimate, so it adapts to every answer. GPT-6 Luna marks each answer against that question (grammar,
+  range of words, whether it answers the question; Indian English is correct English, accent never
+  counts), with the same guards as the coach (patterns, a gatekeeper call, moderation; off-task answers
+  are never scored). The score is the most likely ability given all her answers (a Rasch-style curve with
+  a wide prior at 50), so it doesn't depend on their order and one answer can't push it to an extreme.
+  Answers can't be edited in the check (a heard token proves what was heard), but she may record each
+  answer again once; fewer than four usable answers gives no score and the check starts again. It is
+  taken once. After every finished conversation the score moves `6 × (how it went − what was expected
+  at her score and the run's level)`, weighted by lines answered, rounded and capped at ±3 points, so a
+  strong score must do better to go up and an off day can't drop it far. Progress shows the score, its
+  band, the difference since her check (green up, red down, with ▲/▼ and words, never colour alone) and
+  recent conversations; the summary shows how the conversation moved it. The check also sets where her
+  practice starts (the hidden profile). `services/english.py`, migration 0012.
 - **One answer per line:** the hint (a few words to start from) is there before she replies, behind
   "open the hint", in large black text. A right reply gets "Well said!". A reply with a slip is shown
   corrected straight away ("Here’s your reply, corrected:" and every fix), the conversation goes on as

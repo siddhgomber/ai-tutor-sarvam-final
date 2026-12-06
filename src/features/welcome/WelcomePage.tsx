@@ -13,7 +13,8 @@ import { VaniMark } from '@/components/ui/VaniMark';
 
 /**
  * "Meet VANI", shown once (S01b): who VANI is, how a practice goes in three steps, and the privacy promise.
- * "Let’s start" records that she has read how VANI works (FR-2) and opens her moments.
+ * "Let’s start" records that she has read how VANI works (FR-2) and opens her English check (it replaces
+ * the first chat); she can do it later from Home.
  */
 export default function WelcomePage() {
   const home = useHome();
@@ -30,7 +31,7 @@ export default function WelcomePage() {
   }
   if (home.data.consented) return <Navigate to="/" replace />;
 
-  const start = () => onboard.mutate({ consent: true, hardestMomentId: null }, { onSuccess: () => void navigate('/', { replace: true, viewTransition: true }) });
+  const start = () => onboard.mutate({ consent: true, hardestMomentId: null }, { onSuccess: () => void navigate('/english-test', { replace: true, viewTransition: true }) });
 
   return (
     <Screen className="min-h-dvh bg-[linear-gradient(180deg,#eaf3ff_0%,#f7faff_45%,#ffffff_100%)]">

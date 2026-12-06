@@ -20,6 +20,7 @@ from .logs import log
 from .models import AdminSession, AdminUser, Learner, LearnerSession
 from .security.ratelimit import RateLimiter
 from .security.tokens import hash_token
+from .services.english import TestMarker
 from .services.evaluator import Evaluator
 from .services.listen import Listener, Transcriber
 from .services.story import StoryCoach
@@ -59,6 +60,7 @@ class AppState:
     evaluator: Evaluator
     voice: VoiceService
     story_coach: StoryCoach
+    test_marker: TestMarker | None = None  # marks the onboarding English test (GPT-6 Luna, or rules offline)
     listener: Listener | None = None  # Saaras streaming (live captions)
     transcriber: Transcriber | None = None  # Saaras REST (uploads, and when the stream gave nothing)
     limits: dict[str, RateLimiter] = field(default_factory=dict)
