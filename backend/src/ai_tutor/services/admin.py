@@ -23,6 +23,7 @@ from ..models import (
     Moment,
     Reply,
     Run,
+    ScoreChange,
     Turn,
 )
 from ..schemas import Camel
@@ -448,6 +449,23 @@ async def learner_export(db: AsyncSession, learner: Learner) -> dict[str, Any]:
             }
             for r in runs
         ],
+        # Her English score: the test that set it and every change since (her own data, for export).
+        "englishScore": {
+            "start": learner.start_score,
+            "score": learner.english_score,
+            "changes": [
+                {
+                    "kind": c.kind,
+                    "momentId": c.moment_id,
+                    "before": c.before,
+                    "after": c.after,
+                    "at": c.created_at.isoformat(),
+                }
+                for c in await db.scalars(
+                    select(ScoreChange).where(ScoreChange.learner_id == learner.id).order_by(ScoreChange.id)
+                )
+            ],
+        },
     }
 
 

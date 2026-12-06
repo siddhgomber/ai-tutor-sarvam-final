@@ -21,10 +21,12 @@ import {
   type Story,
   type Summary,
 } from '@/types/tutor';
-import { MAX_RESPONSES } from '@/types/tutor';
+import { MAX_RESPONSES, type EnglishTest, type TestAnswer } from '@/types/tutor';
+import { band as scoreBand, conversationChange, lineCredit } from './english';
 import { ApiError, type ListenInput, type SubmitReplyInput, type TutorApi } from '../types';
 import { LEARNER, MOMENTS, type MockMoment, type MockTurn } from './content';
 import { answerFor, evaluateReply, followUpFor, offTopic, rudeSpeech } from './evaluator';
+import * as english from './english';
 import { improvedWords } from '@/lib/improve';
 import { slipsOf } from '@/lib/slips';
 import { MAX_LEVEL, QUICK_LINES, WEEK_TITLES, isoDay, programmeState, streak, PROGRAMME_DAYS } from './programme';
@@ -77,6 +79,11 @@ const MockStateSchema = z.object({
   certificateEarnedAt: z.nullable(z.string()),
   nextId: z.number(),
   group: z._default(z.nullable(z.object({ name: z.string(), code: z.string(), createdByMe: z.boolean(), demo: z.boolean() })), null),
+  /** The onboarding English test in progress, and her English score with every change to it. */
+  englishTest: z._default(z.nullable(z.object({ items: z.array(z.object({ id: z.string(), hearings: z.int(), status: z.enum(['asked', 'scored', 'skipped']), performance: z.optional(z.number()) })) })), null),
+  startScore: z._default(z.nullable(z.int()), null),
+  englishScore: z._default(z.nullable(z.int()), null),
+  scoreChanges: z._default(z.array(z.object({ runKey: z.string(), momentId: z.string(), before: z.int(), after: z.int(), at: z.string() })), []),
 });
 type MockState = z.infer<typeof MockStateSchema>;
 
@@ -91,6 +98,10 @@ const emptyState = (): MockState => ({
   certificateEarnedAt: null,
   nextId: 1,
   group: null,
+  englishTest: null,
+  startScore: null,
+  englishScore: null,
+  scoreChanges: [],
 });
 
 /** Snowflakes: XP for effort (same numbers as backend/services/snowflakes.py). */
@@ -275,6 +286,16 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         else state.levels[m.id] = current;
       }
       if (!state.certificateEarnedAt && stateOf(state).complete) state.certificateEarnedAt = new Date().toISOString();
+      // Her English score moves a little (only after her test; never for the first chat).
+      if (state.englishScore !== null && m.kind !== 'baseline') {
+        const credits = turns.flatMap((t) => {
+          const first = run.firstAttempts[t.id];
+          return first ? [lineCredit(slipsOf(first.feedback).length)] : [];
+        });
+        const before = state.englishScore;
+        state.englishScore = before + conversationChange(before, run.level, credits);
+        state.scoreChanges.push({ runKey: `${m.id}:${run.runNumber}`, momentId: m.id, before, after: state.englishScore, at: new Date().toISOString() });
+      }
     } else run.turnIndex += 1;
   };
 
@@ -386,6 +407,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         learner: LEARNER,
         consented: state.consented,
         baselineDone: !baseline || isDone(state, baseline.id),
+        englishTest: state.startScore !== null ? 'done' : state.englishTest ? 'active' : 'not_started',
         programme: { ...ps, totalDays: PROGRAMME_DAYS, weekTitle: WEEK_TITLES[ps.week] ?? '' },
         streak: { days: streak(state.practiceDays, todayIso()), practisedToday: ps.practisedToday },
         recommended,
@@ -431,7 +453,7 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         hardestMomentId: state.hardestMomentId,
         runs: baseline ? { [baseline.id]: runsOf(state, baseline.id) } : {},
         group: null, // her snowflakes are gone too, so she leaves her group
-      });
+      }); // her test and score go too: she can take the test again
       return wait(undefined);
     },
 
@@ -442,6 +464,19 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
         learner: LEARNER,
         moments: MOMENTS.filter((m) => m.kind !== 'baseline').map((m) => progressOf(state, m)),
         trends: { daysPractised: days, fillers: null, grammarSlips: days >= 2 ? 'fewer' : null, linesFixed: linesFixed(state) },
+        english:
+          state.englishScore !== null && state.startScore !== null
+            ? {
+                score: state.englishScore,
+                start: state.startScore,
+                change: state.englishScore - state.startScore,
+                band: scoreBand(state.englishScore),
+                recent: [...state.scoreChanges]
+                  .reverse()
+                  .slice(0, 8)
+                  .map((c) => ({ at: c.at, change: c.after - c.before, score: c.after, momentTitle: MOMENTS.find((x) => x.id === c.momentId)?.title ?? null })),
+              }
+            : null,
       });
     },
 
@@ -630,7 +665,77 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
           const items = runItems(last);
           return { earned: items.reduce((n, i) => n + i.amount, 0), items, week: snowflakesOf(state, weekStartIso()) };
         })(),
+        score: (() => {
+          const c = state.scoreChanges.find((x) => x.runKey === `${m.id}:${last.runNumber}`);
+          return c && state.startScore !== null ? { before: c.before, after: c.after, start: state.startScore } : null;
+        })(),
       });
+    },
+
+    // ---- the onboarding English test (same rules as the backend) ----
+
+    async getEnglishTest() {
+      return wait(testOf(load()));
+    },
+
+    async startEnglishTest() {
+      const state = load();
+      requireConsent(state);
+      if (state.startScore !== null) throw new ApiError('You have already taken the English test', 409, 'conflict');
+      if (!state.englishTest) {
+        const first = english.nextQuestion([], 50, 'demo') ?? english.questionOf('');
+        state.englishTest = { items: [{ id: first.id, hearings: 0, status: 'asked' }] };
+        save(state);
+      }
+      return wait(testOf(state));
+    },
+
+    async listenTest(input) {
+      const state = load();
+      const item = currentItem(state, input.questionId);
+      if (item.hearings >= english.MAX_HEARINGS) throw new ApiError('Please send your answer', 409, 'conflict');
+      item.hearings += 1;
+      save(state);
+      const q = english.questionOf(input.questionId);
+      // No speech-to-text in this browser: pretend the demo answer for this level was said.
+      const transcript = input.transcript?.trim() || (english.DEMO_ANSWERS[q.id] ?? '');
+      return wait({ transcript, heardToken: `mock:${input.questionId}:${transcript}` });
+    },
+
+    async answerTest(input): Promise<TestAnswer> {
+      const state = load();
+      if (input.heardToken !== `mock:${input.questionId}:${input.transcript}`) {
+        throw new ApiError('Answers can’t be edited in the test.', 422, 'server');
+      }
+      const item = currentItem(state, input.questionId);
+      const test = state.englishTest;
+      if (!test) throw new ApiError('That question is no longer current', 409, 'conflict');
+      const grade = english.markAnswer(english.questionOf(input.questionId), input.transcript);
+      if (grade.status !== 'answer') {
+        if (item.hearings < english.MAX_HEARINGS) {
+          const reprompt = grade.status === 'not_heard' ? 'We didn’t catch that. Please say your answer again.' : grade.status === 'rude' ? 'Please don’t be rude. Answer the question kindly, and try again.' : 'Please answer the question in English, just as you would at school.';
+          return wait({ outcome: grade.status === 'not_heard' ? 'not_heard' : 'redirect', reprompt, test: testOf(state) });
+        }
+        item.status = 'skipped';
+      } else {
+        item.status = 'scored';
+        item.performance = grade.performance;
+      }
+      const scored = test.items.filter((x) => x.status === 'scored').map((x): [number, number] => [english.questionOf(x.id).level, x.performance ?? 0]);
+      const next = scored.length < english.QUESTIONS && test.items.length < english.MAX_ASKED ? english.nextQuestion(test.items.map((x) => x.id), english.estimate(scored), 'demo') : null;
+      if (next) {
+        test.items.push({ id: next.id, hearings: 0, status: 'asked' });
+        save(state);
+        return wait({ outcome: item.status === 'skipped' ? 'skipped' : 'next', reprompt: item.status === 'skipped' ? 'Let’s try a different question.' : null, test: testOf(state) });
+      }
+      state.englishTest = null;
+      if (scored.length < english.MIN_SCORED) {
+        save(state);
+        return wait({ outcome: 'incomplete', reprompt: null, test: testOf(state) });
+      }
+      state.startScore = state.englishScore = english.toScore(english.estimate(scored));
+      save(state);
+      return wait({ outcome: 'done', reprompt: null, test: testOf(state) });
     },
 
     async getStories() {
@@ -781,9 +886,35 @@ export function createMockApi({ storage = safeStorage(), latencyMs = 350, onboar
       state.runs[pm.id] = [{ ...pmRun, completed: false, turnIndex: 4, replies: pmRun.replies.slice(0, 4) }];
       const day = today();
       state.practiceDays = Array.from({ length: 6 }, (_, i) => isoDay(new Date(day.getFullYear(), day.getMonth(), day.getDate() - i - 1)));
+      // Her English score: 58 from her test, up 4 since over three conversations.
+      state.startScore = 58;
+      state.englishScore = 62;
+      state.scoreChanges = [
+        { runKey: `${mg.id}:1`, momentId: mg.id, before: 58, after: 59, at: new Date(day.getTime() - 5 * 864e5).toISOString() },
+        { runKey: `${pu.id}:1`, momentId: pu.id, before: 59, after: 60, at: new Date(day.getTime() - 3 * 864e5).toISOString() },
+        { runKey: `${mg.id}:2`, momentId: mg.id, before: 60, after: 62, at: new Date(day.getTime() - 864e5).toISOString() },
+      ];
       save(state);
     },
   };
+
+  function testOf(state: MockState): EnglishTest {
+    if (state.startScore !== null) return { status: 'done', question: null, total: english.QUESTIONS, score: state.startScore, band: scoreBand(state.startScore) };
+    const item = state.englishTest?.items.at(-1);
+    if (!state.englishTest || !item) return { status: 'not_started', question: null, total: english.QUESTIONS };
+    const scored = state.englishTest.items.filter((x) => x.status === 'scored').length;
+    return {
+      status: 'active',
+      question: { id: item.id, number: Math.min(english.QUESTIONS, scored + 1), prompt: english.questionOf(item.id).prompt, triesLeft: Math.max(0, english.MAX_HEARINGS - item.hearings) },
+      total: english.QUESTIONS,
+    };
+  }
+
+  function currentItem(state: MockState, questionId: string) {
+    const item = state.startScore === null ? state.englishTest?.items.at(-1) : undefined;
+    if (!item || item.id !== questionId || item.status !== 'asked') throw new ApiError('That question is no longer current', 409, 'conflict');
+    return item;
+  }
 
   function prefsOf(state: MockState): Preferences {
     return {

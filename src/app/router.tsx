@@ -9,6 +9,7 @@ export const routes: RouteObject[] = [
     hydrateFallbackElement: <RouteLoading />,
     children: [
       { index: true, lazy: async () => ({ Component: (await import('@/features/journey/JourneyPage')).default }) },
+      { path: 'english-test', lazy: async () => ({ Component: (await import('@/features/english/EnglishTestPage')).default }) },
       { path: 'welcome', lazy: async () => ({ Component: (await import('@/features/welcome/WelcomePage')).default }) },
       { path: 'practise', lazy: async () => ({ Component: (await import('@/features/practise/PractisePage')).default }) },
       { path: 'me', lazy: async () => ({ Component: (await import('@/features/me/MePage')).default }) },

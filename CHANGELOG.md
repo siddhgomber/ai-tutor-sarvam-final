@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.0 — December 2026
+
+**English score.** Every teacher gets a private English score out of 100.
+- **The English check** replaces the first chat: 2–3 minutes, six spoken questions about her work and
+  her parents, from a bank of 20 at five levels. Each question is chosen from how she answered the last,
+  and the score is the most likely level given all her answers (order-independent, kept near the middle
+  until the evidence is clear: no inflation, no deflation). GPT-6 Luna marks grammar, range of words and
+  whether she answered the question; accent never counts and Indian English is correct English. Every
+  guard of the coach applies, and off-task answers are never scored. Answers can't be edited; each can
+  be recorded again once. Taken once (deleting her data lets her take it again).
+- **Conversations move it** by at most 3 points, compared with what's expected at her score for that
+  run's difficulty. Never below 10 or above 100.
+- **Progress** shows the score, its band, the difference since her check in green (up) or red (down),
+  a bar with her starting point and her recent conversations. The summary shows how a conversation
+  moved it, and Home invites her to take the check until she has.
+- New: `/api/tutor/english-test` (`/start`, `/listen`, `/answers`), `english` on progress, `score` on
+  the summary, `englishTest` on home, the score in the learner export. Migration 0012.
+
 ## 1.4.0 — December 2026
 
 **One answer per line, corrected straight away.** Retries, progressive hints and the hidden

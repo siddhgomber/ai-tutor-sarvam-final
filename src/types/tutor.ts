@@ -209,10 +209,52 @@ export const TrendsSchema = z.object({
 });
 export type Trends = z.infer<typeof TrendsSchema>;
 
+// ---- the English score (10–100): set by the onboarding test, moved a little by each conversation ----
+
+export const ScoreBandSchema = z.enum(['starting', 'building', 'comfortable', 'confident', 'very_confident']);
+export type ScoreBand = z.infer<typeof ScoreBandSchema>;
+
+export const EnglishScoreSchema = z.object({
+  score: z.int(),
+  /** From her test: the score is green above it, red below it. */
+  start: z.int(),
+  change: z.int(),
+  band: ScoreBandSchema,
+  /** The last conversations that counted, newest first. */
+  recent: z._default(z.array(z.object({ at: z.string(), change: z.int(), score: z.int(), momentTitle: z.optional(z.nullable(z.string())) })), []),
+});
+export type EnglishScore = z.infer<typeof EnglishScoreSchema>;
+
+export const TestStatusSchema = z.enum(['not_started', 'active', 'done']);
+export type TestStatus = z.infer<typeof TestStatusSchema>;
+
+export const EnglishTestSchema = z.object({
+  status: TestStatusSchema,
+  question: z.nullable(z.object({ id: z.string(), number: z.int(), prompt: z.string(), triesLeft: z.int() })),
+  total: z.int(),
+  score: z.optional(z.nullable(z.int())),
+  band: z.optional(z.nullable(ScoreBandSchema)),
+});
+export type EnglishTest = z.infer<typeof EnglishTestSchema>;
+
+/**
+ * - `next` / `skipped` a new question (skipped: two tries without an answer, never scored)
+ * - `redirect` / `not_heard` say it again ("Record again")
+ * - `done` her score · `incomplete` too few answers to score fairly: the test starts again
+ */
+export const TestAnswerSchema = z.object({
+  outcome: z.enum(['next', 'skipped', 'redirect', 'not_heard', 'done', 'incomplete']),
+  reprompt: z.nullable(z.string()),
+  test: EnglishTestSchema,
+});
+export type TestAnswer = z.infer<typeof TestAnswerSchema>;
+
 export const ProgressSchema = z.object({
   learner: z.object({ firstName: z.string() }),
   moments: z.array(MomentProgressSchema),
   trends: TrendsSchema,
+  /** Null until her onboarding test. */
+  english: z._default(z.nullable(EnglishScoreSchema), null),
 });
 export type Progress = z.infer<typeof ProgressSchema>;
 
@@ -273,6 +315,8 @@ export const SummarySchema = z.object({
   previousCorrect: z._default(z.nullable(z.int().check(z.minimum(0))), null),
   /** What went well on this run: up to two things her replies did right. */
   wentWell: z._default(z.array(z.string()), []),
+  /** How this conversation moved her English score (null before her test). */
+  score: z._default(z.nullable(z.object({ before: z.int(), after: z.int(), start: z.int() })), null),
 });
 export type Summary = z.infer<typeof SummarySchema>;
 
@@ -282,6 +326,8 @@ export const HomeSchema = z.object({
   learner: z.object({ firstName: z.string() }),
   consented: z.boolean(),
   baselineDone: z.boolean(),
+  /** The onboarding English test (it replaces the first chat). */
+  englishTest: z._default(TestStatusSchema, 'not_started'),
   programme: z.object({
     day: z.int().check(z.minimum(1)),
     totalDays: z.int().check(z.minimum(1)),
