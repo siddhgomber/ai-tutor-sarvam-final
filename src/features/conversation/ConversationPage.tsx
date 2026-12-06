@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -12,12 +12,15 @@ import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button } from '@/components/ui/Button';
 import { BottomSheet } from '@/components/ui/Controls';
-import { ChatsIcon, ChevronRightIcon, EarIcon, MicIcon, MicOffIcon, RetryIcon, SendIcon, WifiOffIcon } from '@/components/ui/Icons';
+import { ChatsIcon, ChevronRightIcon, EarIcon, MicOffIcon, RetryIcon, SendIcon, WifiOffIcon } from '@/components/ui/Icons';
 import { Pill } from '@/components/ui/Pill';
 import { ProgressBar } from '@/components/ui/Progress';
 import { AvatarStage } from './AvatarStage';
 import { CorrectionCard, LiveBubble, ParentBubble, UserBubble, WellSaidSheet } from './ChatBubbles';
 import { HintPanel } from './HintPanel';
+import { BigMic, MicGlyph } from '@/components/ui/BigMic';
+
+const MIC = <MicGlyph />;
 import { lookFor, sceneFor } from './portraitLook';
 import { parentLineAt, useConversation, type ConversationPhase } from './useConversation';
 
@@ -397,28 +400,6 @@ function Corrected({ reply, name }: { reply: Reply; name: string }) {
 }
 
 type Conversation = ReturnType<typeof useConversation>;
-
-function BigMic({ label, onClick, disabled, busy, tone = 'go', ref, children }: { label: string; onClick?: () => void; disabled?: boolean; busy?: boolean; tone?: 'go' | 'idle'; ref?: Ref<HTMLButtonElement>; children: ReactNode }) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-busy={busy}
-      aria-label={label}
-      className={cn(
-        'flex size-[76px] items-center justify-center rounded-full transition-transform duration-75 active:scale-95',
-        tone === 'go' ? 'bg-action text-on-action hover:bg-action-strong' : 'bg-bar-off text-surface',
-        busy && 'animate-pulse',
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-const MIC = <MicIcon size={30} strokeWidth={2.3} />;
 
 /**
  * Keyboard flow: after "Say it again" or "Continue", the mic takes focus as soon as it can be used

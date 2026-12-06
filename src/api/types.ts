@@ -1,6 +1,8 @@
 import type {
   Certificate,
   GroupStatus,
+  EnglishTest,
+  TestAnswer,
   Heard,
   Home,
   Moment,
@@ -27,6 +29,20 @@ export interface ListenInput {
   audio: Blob | null;
   /** Browser-side transcript (Web Speech API): used only by the offline demo, never by the real backend. */
   transcript: string | null;
+}
+
+export interface TestListenInput {
+  questionId: string;
+  audio: Blob | null;
+  /** Browser-side transcript: the offline demo only. */
+  transcript: string | null;
+}
+
+export interface TestAnswerInput {
+  questionId: string;
+  /** Exactly as heard: answers can't be edited in the test. */
+  transcript: string;
+  heardToken: string;
 }
 
 export interface SubmitReplyInput {
@@ -57,6 +73,11 @@ export interface TutorApi {
   getRun(momentId: MomentId): Promise<Run | null>;
   /** Resume the unfinished run, or start a new one (`restart` always starts fresh; `quick` = Rehearse now). */
   startRun(momentId: MomentId, options?: { restart?: boolean; quick?: boolean }): Promise<Run>;
+  /** The onboarding English test: its state, start (or resume) it, hear an answer, mark it. */
+  getEnglishTest(): Promise<EnglishTest>;
+  startEnglishTest(): Promise<EnglishTest>;
+  listenTest(input: TestListenInput): Promise<Heard>;
+  answerTest(input: TestAnswerInput): Promise<TestAnswer>;
   /** Hear a recorded reply: her words exactly as heard (nothing is checked or stored yet). */
   listen(momentId: MomentId, input: ListenInput): Promise<Heard>;
   /** Check the words she read (and maybe fixed). Each line is answered once: `reply.run` is the run after it. */

@@ -2,7 +2,7 @@ import { memo, useCallback, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { t } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { useProgress } from '@/hooks/queries';
+import { useHome, useProgress } from '@/hooks/queries';
 import { useBack } from '@/hooks/useBack';
 import type { MomentProgress } from '@/types/tutor';
 import { AppHeader } from '@/components/layout/AppHeader';
@@ -14,11 +14,13 @@ import { Pill } from '@/components/ui/Pill';
 import { SegmentedProgress } from '@/components/ui/Progress';
 import { doneCount } from '@/features/journey/journeyState';
 import { MomentIcon } from '@/features/journey/MomentIcon';
+import { ScoreCard, ScoreInvite } from '@/features/english/ScoreCard';
 import { programmeMoments } from '@/features/journey/path';
 
 /** Your progress: every moment's first and latest attempt, or an empty state before the first. */
 export default function ProgressPage() {
   const { data, isPending, error, refetch } = useProgress();
+  const home = useHome();
   const back = useBack('/');
   const retry = useCallback(() => void refetch(), [refetch]);
 
@@ -30,12 +32,19 @@ export default function ProgressPage() {
           <LoadingBlock />
         ) : error ? (
           <ErrorBlock error={error} onRetry={retry} />
-        ) : !data.moments.some((m) => m.kind !== 'baseline' && m.firstTry) ? (
-          <EmptyProgress moments={data.moments} />
         ) : (
           <>
-            <ProgressDetails moments={[...data.moments].sort((a, b) => a.order - b.order)} />
-            <Privacy />
+            {data.english ? <ScoreCard english={data.english} /> : <ScoreInvite status={home.data?.englishTest ?? 'not_started'} />}
+            <div className="mt-[16px] flex flex-col">
+              {!data.moments.some((m) => m.kind !== 'baseline' && m.firstTry) ? (
+                <EmptyProgress moments={data.moments} />
+              ) : (
+                <>
+                  <ProgressDetails moments={[...data.moments].sort((a, b) => a.order - b.order)} />
+                  <Privacy />
+                </>
+              )}
+            </div>
           </>
         )}
       </main>

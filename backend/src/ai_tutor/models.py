@@ -58,6 +58,10 @@ class Learner(Base):
     last_nudged_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     last_encouraged_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     certificate_earned_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    # Her English score (10–100): set by the onboarding test (start_score, the reference for green and
+    # red), then moved a few points by each finished conversation (english_score). Shown to her only.
+    english_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    start_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     sessions: Mapped[list[LearnerSession]] = relationship(
         back_populates="learner", cascade="all, delete-orphan", passive_deletes=True
@@ -348,3 +352,38 @@ class GroupMember(Base):
 
     group: Mapped[Group] = relationship(back_populates="members")
     learner: Mapped[Learner] = relationship()
+
+
+class EnglishTest(Base):
+    """The onboarding English test: a few spoken questions, each chosen from how she answered the last.
+    ``items`` keeps every question asked: {"id", "level", "hearings", "status": asked|scored|skipped,
+    "transcript", "performance", "rubric"}. One finished test per learner; an unfinished one is resumed."""
+
+    __tablename__ = "english_tests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    learner_id: Mapped[int] = mapped_column(ForeignKey("learners.id", ondelete="CASCADE"), index=True)
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(TS, default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+
+
+class ScoreChange(Base):
+    """One change to her English score: the test that set it, or a finished conversation that moved it."""
+
+    __tablename__ = "score_changes"
+    __table_args__ = (UniqueConstraint("run_id"),)  # a conversation moves the score once
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    learner_id: Mapped[int] = mapped_column(ForeignKey("learners.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # test | conversation
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    moment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    before: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    after: Mapped[int] = mapped_column(Integer)
+    # How well it went (0–1) and what was expected at her score then: why it moved.
+    performance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expected: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS, default=utcnow, index=True)

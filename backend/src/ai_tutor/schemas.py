@@ -195,6 +195,7 @@ class ProgressOut(Camel):
     learner: LearnerOut
     moments: list[MomentProgress]
     trends: Trends
+    english: EnglishScoreOut | None = None  # None until her onboarding test
 
 
 class PractiseItem(Camel):
@@ -262,6 +263,7 @@ class SummaryOut(Camel):
     total: int = 0
     previous_correct: int | None = None
     went_well: list[str] = []
+    score: ScoreMove | None = None  # how this conversation moved her English score
 
 
 class StartRunIn(Camel):
@@ -307,6 +309,7 @@ class HomeOut(Camel):
     learner: LearnerOut
     consented: bool
     baseline_done: bool
+    english_test: Literal["not_started", "active", "done"] = "not_started"
     programme: ProgrammeOut
     streak: StreakOut
     recommended: Recommendation | None
@@ -455,3 +458,65 @@ class GroupJoinIn(Camel):
 
 
 ReplyOut.model_rebuild()
+
+
+# ---- the English score ---------------------------------------------------------------------------------
+
+ScoreBand = Literal["starting", "building", "comfortable", "confident", "very_confident"]
+
+
+class TestQuestion(Camel):
+    id: str
+    number: int  # 1-based, among the scored answers
+    prompt: str
+    tries_left: int  # recordings left for this question (the first, and "Record again" once)
+
+
+class EnglishTestOut(Camel):
+    status: Literal["not_started", "active", "done"]
+    question: TestQuestion | None
+    total: int
+    score: int | None = None
+    band: ScoreBand | None = None
+
+
+class TestAnswerIn(Camel):
+    question_id: str = Field(min_length=1, max_length=64)
+    transcript: str = Field(max_length=2000)
+    heard_token: str = Field(min_length=1, max_length=120)
+
+
+class TestAnswerOut(Camel):
+    """next / skipped (a new question) · redirect / not_heard (say it again) · done (the score) ·
+    incomplete (too few answers to score fairly: the test starts again)."""
+
+    outcome: Literal["next", "skipped", "redirect", "not_heard", "done", "incomplete"]
+    reprompt: str | None
+    test: EnglishTestOut
+
+
+class ScoreChangeOut(Camel):
+    at: datetime
+    change: int
+    score: int
+    moment_title: str | None = None
+
+
+class EnglishScoreOut(Camel):
+    score: int
+    start: int  # from her test: green above it, red below
+    change: int  # score − start
+    band: ScoreBand
+    recent: list[ScoreChangeOut] = []  # the last conversations that counted, newest first
+
+
+class ScoreMove(Camel):
+    """A finished conversation's effect on her score (for the summary)."""
+
+    before: int
+    after: int
+    start: int
+
+
+ProgressOut.model_rebuild()
+SummaryOut.model_rebuild()

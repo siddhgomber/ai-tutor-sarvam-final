@@ -10,6 +10,7 @@ import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { ButtonLink } from '@/components/ui/Button';
 import { ChevronRightIcon, LockIcon } from '@/components/ui/Icons';
 import { SegmentedProgress, type SegmentState } from '@/components/ui/Progress';
+import { ScoreInvite } from '@/features/english/ScoreCard';
 import { MomentIcon } from './MomentIcon';
 import { MomentList } from './MomentList';
 import { buildMomentRows, leftOff, programmeMoments, resumeLabel } from './path';
@@ -73,6 +74,7 @@ function HomeContent({ home, moments }: { home: Home; moments: MomentProgress[] 
         </p>
       </section>
 
+      {home.englishTest !== 'done' && <ScoreInvite status={home.englishTest} className="mx-[15.4px] mt-[12.5px]" />}
       {resume && <LeftOffCard moment={resume} />}
       {home.programme.complete && (
         <section className="mx-4 mt-4 flex items-center gap-3 rounded-[16px] border-[1.5px] border-action bg-surface px-4 py-3.5">

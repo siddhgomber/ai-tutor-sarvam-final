@@ -12,6 +12,7 @@ from ..models import Learner
 from ..schemas import (
     Camel,
     CertificateOut,
+    EnglishTestOut,
     GroupCreateIn,
     GroupJoinIn,
     GroupStatusOut,
@@ -27,8 +28,10 @@ from ..schemas import (
     StartRunIn,
     StoryOut,
     SummaryOut,
+    TestAnswerIn,
+    TestAnswerOut,
 )
-from ..services import groups
+from ..services import english, groups
 from ..services import learner as svc
 from ..services.content import to_public
 from ..services.evaluator import EvaluationUnavailable
@@ -63,6 +66,71 @@ async def _transcript(request: Request, data: bytes | None, mime: str | None, ty
         return await st.transcriber.transcribe(data, mime or "audio/webm")
     except SpeechUnavailable:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t hear that just now. Please try again.") from None
+
+
+# ---- the onboarding English test -------------------------------------------------------------------------
+
+TEST_TOKEN_MOMENT = "english-test"  # noqa: S105 - not a secret: heard tokens for test answers name this instead of a moment
+
+
+def tests(request: Request, db: DB, learner: Learner) -> english.EnglishTests:
+    if learner.consented_at is None:
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Please read and accept how VANI works first")
+    st = state(request)
+    marker = st.test_marker or english.RuleTestMarker()
+    return english.EnglishTests(db, learner, marker, teacher_ref=journey(request, db, learner).teacher_ref())
+
+
+@router.get("/english-test", response_model=EnglishTestOut)
+async def english_test(request: Request, db: DB, learner: CurrentLearner) -> EnglishTestOut:
+    return await tests(request, db, learner).status()
+
+
+@router.post("/english-test/start", response_model=EnglishTestOut)
+async def start_english_test(request: Request, db: DB, learner: CurrentLearner) -> EnglishTestOut:
+    """Start the test, or carry on with the one she started. Once taken, it can't be taken again."""
+    return await tests(request, db, learner).start()
+
+
+@router.post("/english-test/listen", response_model=HeardOut)
+async def listen_test_answer(
+    request: Request,
+    db: DB,
+    learner: CurrentLearner,
+    question_id: Annotated[str, Form(max_length=64)],
+    transcript: Annotated[str | None, Form(max_length=2000)] = None,
+    audio: Annotated[UploadFile | None, File()] = None,
+) -> HeardOut:
+    """Her recorded answer → her words exactly as heard, with a heard token. Two recordings per question
+    (the first, and "Record again" once); her words can't be edited in the test."""
+    limit(request, "replies", f"learner:{learner.id}")
+    data, mime = await _read_audio(request, audio)
+    t = tests(request, db, learner)
+    await t.heard(question_id)  # the current question, and a recording left, before Saaras
+    st = state(request)
+    words = (await _transcript(request, data, mime, transcript)).strip()
+    if not words and data is not None and st.transcriber is None and st.evaluator.name == "rules":
+        words = english.DEMO_ANSWERS.get(question_id, "")  # the offline demo
+    token = make_token(st.link_secret, learner.uid, TEST_TOKEN_MOMENT, question_id, words)
+    return HeardOut(transcript=words, heard_token=token)
+
+
+@router.post("/english-test/answers", response_model=TestAnswerOut)
+async def answer_english_test(body: TestAnswerIn, request: Request, db: DB, learner: CurrentLearner) -> TestAnswerOut:
+    """Mark her answer (exactly as heard: an edited answer is refused) and choose the next question."""
+    limit(request, "replies", f"learner:{learner.id}")
+    st = state(request)
+    edited = check_token(
+        st.link_secret, learner.uid, TEST_TOKEN_MOMENT, body.question_id, body.heard_token, body.transcript
+    )
+    if edited is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Please record your answer again.")
+    if edited:
+        raise HTTPException(422, "Answers can’t be edited in the test.")
+    try:
+        return await tests(request, db, learner).answer(body.question_id, body.transcript)
+    except EvaluationUnavailable:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t check that answer. Please try again.") from None
 
 
 # ---- home, onboarding, preferences --------------------------------------------------------------

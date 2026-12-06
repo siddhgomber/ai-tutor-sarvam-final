@@ -85,12 +85,33 @@ async function finishLine(page: Page) {
 }
 
 test('day 0 to a finished moment, end to end', async ({ page }) => {
-  test.setTimeout(90_000); // a whole moment, with an accessibility check on every screen
+  test.setTimeout(150_000); // the English check and a whole moment, with an accessibility check on every screen
   // Meet VANI: shown once, then Home.
   await page.goto('/?demo=reset');
   await expect(page.getByRole('heading', { name: 'Hi, I’m VANI' })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Let’s start' }).click();
+
+  // The English check (it replaces the first chat): six spoken answers, then her score.
+  await expect(page.getByRole('heading', { name: 'Let’s find your English level' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Start the check' }).click();
+  await expect(page.getByText('Question 1 of 6')).toBeVisible();
+  await expectAccessible(page);
+  for (let n = 1; n <= 6; n++) {
+    await expect(page.getByText(`Question ${n} of 6`)).toBeVisible();
+    await page.getByRole('button', { name: 'Start speaking your answer' }).click();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect(page.getByRole('region', { name: 'We heard' })).toBeVisible();
+    if (n === 1) {
+      await expect(page.getByRole('textbox')).toHaveCount(0); // answers can't be edited
+      await expectAccessible(page);
+    }
+    await page.getByRole('button', { name: 'Send answer' }).click();
+  }
+  await expect(page.getByRole('heading', { name: 'Your English score' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Start practising' }).click();
 
   // Home: no moments done yet; the first one is ready to start.
   await expect(page.getByRole('heading', { name: 'Hi Priya!' })).toBeVisible();
@@ -175,6 +196,9 @@ test('day 0 to a finished moment, end to end', async ({ page }) => {
 
   await page.goto('/progress');
   await expect(page.getByRole('img', { name: 'First attempt: 5 of 7 correct' })).toBeVisible();
+  // Her English score moved after the conversation: the card shows it against her check.
+  await expect(page.getByRole('heading', { name: 'Your English score' })).toBeVisible();
+  await expect(page.getByText(/since your check|Same as your check/).first()).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -257,7 +281,7 @@ test.describe('dark appearance', () => {
     await speakSeveralSlips(page);
     await expectAccessible(page);
 
-    for (const path of ['/practise', '/me', '/group', '/progress', '/rehearse', '/certificate', '/settings']) {
+    for (const path of ['/practise', '/me', '/group', '/progress', '/english-test', '/rehearse', '/certificate', '/settings']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       await expectAccessible(page);

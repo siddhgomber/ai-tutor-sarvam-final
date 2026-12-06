@@ -28,11 +28,13 @@ from ..schemas import (
     ProgressOut,
     ReplyOut,
     RunOut,
+    ScoreMove,
     Slip,
     SnowflakesEarned,
     SummaryOut,
     Trends,
 )
+from . import english
 from . import programme as prog
 from . import snowflakes as sf
 from .content import public_turn, published_moments
@@ -301,6 +303,7 @@ class Journey:
             learner=LearnerOut(first_name=self.learner.first_name),
             moments=items,
             trends=await self.trends(runs_by_moment),
+            english=await english.score_out(self.db, self.learner),
         )
 
     async def trends(self, runs_by_moment: dict[str, list[Run]]) -> Trends:
@@ -449,7 +452,14 @@ class Journey:
             previous_practise_count=len(fixes(previous[-1])) if previous else None,
             snowflakes=await self._snowflakes(latest),
             improved=improvements(),
+            score=await self._score_move(latest),
         )
+
+    async def _score_move(self, run: Run) -> ScoreMove | None:
+        row = await english.run_change(self.db, run)
+        if row is None or row.before is None or self.learner.start_score is None:
+            return None
+        return ScoreMove(before=row.before, after=row.after, start=self.learner.start_score)
 
     async def _snowflakes(self, run: Run) -> SnowflakesEarned:
         items = sf.run_items(run)
@@ -755,6 +765,7 @@ class Journey:
             run.turn_index, run.completed, run.completed_at = idx, True, utcnow()
             await self.db.flush()
             await prog.after_run(self.db, self.learner, m, run)
+            await english.after_conversation(self.db, self.learner, m, run)
             await prog.refresh_profile(self.db, self.learner, force=m.kind == "baseline")
             await self._check_certificate()
         else:

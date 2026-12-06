@@ -9,6 +9,7 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import { Screen } from '@/components/layout/Screen';
 import { ErrorBlock, LoadingBlock } from '@/components/layout/StatusScreens';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { ChangeBadge } from '@/features/english/ScoreCard';
 import { Confetti } from '@/components/ui/Confetti';
 import { CheckIcon } from '@/components/ui/Icons';
 import { CategoryBadge, HighlightedText, SaidTry } from '@/features/conversation/ChatBubbles';
@@ -57,6 +58,7 @@ export default function SummaryPage() {
           ) : (
             <RevisitHero summary={summary.data} />
           )}
+          {summary.data.score && <ScoreLine move={summary.data.score} />}
           <WentWell items={summary.data.wentWell} />
           <Improved summary={summary.data} />
           <PractiseList summary={summary.data} />
@@ -120,6 +122,20 @@ function RevisitHero({ summary }: { summary: Summary }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** How this conversation moved her English score: the score, and the change (green up, red down). */
+function ScoreLine({ move }: { move: NonNullable<Summary['score']> }) {
+  const change = move.after - move.before;
+  return (
+    <Link viewTransition to="/progress" className="mt-[14px] flex items-center justify-between gap-3 rounded-[16px] border-[1.5px] border-edge bg-surface px-[15px] py-[11px] hover:bg-panel">
+      <span className="text-[15px] leading-5 font-bold text-ink">
+        {t.english.summaryLine} <span className="text-[19px] font-extrabold">{move.after}</span>
+        <span className="text-ink-2">{t.english.outOf}</span>
+      </span>
+      <ChangeBadge change={change} label={t.english.change(change)} a11y={t.english.changeA11y(change)} />
+    </Link>
   );
 }
 

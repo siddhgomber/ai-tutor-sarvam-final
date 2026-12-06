@@ -36,7 +36,7 @@ from ..schemas import (
     StoryOut,
     StreakOut,
 )
-from . import groups
+from . import english, groups
 from . import programme as prog
 from . import snowflakes as sf
 from .content import published_moments
@@ -80,6 +80,7 @@ async def home(journey: Journey) -> HomeOut:
         learner=LearnerOut(first_name=learner.first_name),
         consented=learner.consented_at is not None,
         baseline_done=baseline_done,
+        english_test=await english.test_status(db, learner),
         programme=ProgrammeOut(
             day=state.day,
             total_days=prog.PROGRAMME_DAYS,
@@ -156,6 +157,7 @@ async def update_preferences(db: AsyncSession, learner: Learner, body: Preferenc
 async def delete_my_data(db: AsyncSession, learner: Learner) -> None:
     """FR-39: her practice history (transcripts), stories, levels, hidden profile and group
     membership — all gone. Her consent and preferences stay so she isn't asked again. (Audio is never stored.)"""
+    await english.forget(db, learner)  # her test and score: she can take the test again
     for model in (Run, Story, PracticeDay, MomentLevel, LearnerProfile):
         await db.execute(delete(model).where(model.learner_id == learner.id))
     await groups.leave(db, learner)  # her snowflakes are gone too, so she leaves her group

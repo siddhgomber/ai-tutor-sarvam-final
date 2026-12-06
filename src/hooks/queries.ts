@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '@/api/ApiContext';
-import type { ListenInput, StoryInput, SubmitReplyInput } from '@/api/types';
-import type { GroupStatus, MomentId, OnboardingInput, PreferencesUpdate, Reply, Run } from '@/types/tutor';
+import type { ListenInput, StoryInput, SubmitReplyInput, TestAnswerInput, TestListenInput } from '@/api/types';
+import type { EnglishTest, GroupStatus, MomentId, OnboardingInput, PreferencesUpdate, Reply, Run } from '@/types/tutor';
 
 export const queryKeys = {
   home: ['home'] as const,
@@ -11,6 +11,7 @@ export const queryKeys = {
   certificate: ['certificate'] as const,
   progress: ['progress'] as const,
   group: ['group'] as const,
+  englishTest: ['english-test'] as const,
   moment: (id: MomentId) => ['moment', id] as const,
   run: (id: MomentId) => ['run', id] as const,
   summary: (id: MomentId) => ['summary', id] as const,
@@ -43,6 +44,41 @@ export function useOnboard() {
     onSuccess: (prefs) => {
       qc.setQueryData(queryKeys.preferences, prefs);
       refresh();
+    },
+  });
+}
+
+// ---- the onboarding English test ----------------------------------------------------------------------
+
+export function useEnglishTest() {
+  const api = useApi();
+  return useQuery({ queryKey: queryKeys.englishTest, queryFn: () => api.getEnglishTest() });
+}
+
+/** Start (or resume) the test, and every answer: the test's new state goes straight into the cache. */
+export function useStartEnglishTest() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.startEnglishTest(),
+    onSuccess: (test: EnglishTest) => qc.setQueryData(queryKeys.englishTest, test),
+  });
+}
+
+export function useListenTest() {
+  const api = useApi();
+  return useMutation({ mutationFn: (input: TestListenInput) => api.listenTest(input) });
+}
+
+export function useAnswerTest() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const refresh = useRefreshJourney();
+  return useMutation({
+    mutationFn: (input: TestAnswerInput) => api.answerTest(input),
+    onSuccess: (result) => {
+      qc.setQueryData(queryKeys.englishTest, result.test);
+      if (result.outcome === 'done' || result.outcome === 'incomplete') refresh();
     },
   });
 }

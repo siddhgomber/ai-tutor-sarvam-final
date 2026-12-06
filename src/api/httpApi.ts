@@ -3,6 +3,8 @@ import {
   CertificateSchema,
   GroupStatusSchema,
   HeardSchema,
+  EnglishTestSchema,
+  TestAnswerSchema,
   HomeSchema,
   MomentSchema,
   PreferencesSchema,
@@ -15,7 +17,7 @@ import {
 } from '@/types/tutor';
 import { toWav16k } from '@/lib/audio/wav';
 import { notifySessionLost } from './session';
-import { ApiError, type ListenInput, type SubmitReplyInput, type TutorApi } from './types';
+import { ApiError, type ListenInput, type SubmitReplyInput, type TestAnswerInput, type TestListenInput, type TutorApi } from './types';
 
 /**
  * FastAPI client. Contract (all JSON, snake_case is mapped by the backend to these shapes):
@@ -163,6 +165,17 @@ export function createHttpApi(baseUrl = ''): TutorApi {
         method: 'POST',
         body: json({ restart: Boolean(options?.restart), quick: Boolean(options?.quick) }),
       }),
+    getEnglishTest: () => request(`${root}/english-test`, EnglishTestSchema),
+    startEnglishTest: () => request(`${root}/english-test/start`, EnglishTestSchema, { method: 'POST' }),
+    listenTest: async (input: TestListenInput) => {
+      const form = new FormData();
+      form.set('question_id', input.questionId);
+      if (input.transcript) form.set('transcript', input.transcript);
+      if (input.audio) form.set('audio', ...(await audioPart(input.audio, 'answer')));
+      return request(`${root}/english-test/listen`, HeardSchema, { method: 'POST', body: form, timeoutMs: REPLY_TIMEOUT_MS });
+    },
+    answerTest: (input: TestAnswerInput) =>
+      request(`${root}/english-test/answers`, TestAnswerSchema, { method: 'POST', body: json(input), timeoutMs: REPLY_TIMEOUT_MS }),
     listen: async (id, input: ListenInput) => {
       const form = new FormData();
       form.set('turn_id', input.turnId);

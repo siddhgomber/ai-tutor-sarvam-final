@@ -28,6 +28,7 @@ from .security.ratelimit import RateLimiter
 from .services.admin import upgrade_content
 from .services.bootstrap import bootstrap_admin
 from .services.content import seed_if_empty
+from .services.english import LunaTestMarker, RuleTestMarker, TestMarker
 from .services.evaluator import Evaluator, LunaEvaluator, RuleBasedEvaluator
 from .services.keys import KeyPool, parse_keys
 from .services.link_secret import resolve_link_secret
@@ -58,6 +59,12 @@ def build_evaluator(settings: Settings, pool: KeyPool) -> Evaluator:
         timeout=settings.openai_timeout_seconds,
         moderation_model=settings.openai_moderation_model,
     )
+
+
+def build_test_marker(settings: Settings, pool: KeyPool) -> TestMarker:
+    if settings.evaluator == "rules":
+        return RuleTestMarker()
+    return LunaTestMarker(pool, settings.openai_eval_model)
 
 
 def build_story_coach(settings: Settings, pool: KeyPool) -> StoryCoach:
@@ -113,6 +120,7 @@ def create_app(
     audio: tuple[Synthesizer | None, Listener | None] | None = None,
     transcriber: Transcriber | None = None,
     story_coach: StoryCoach | None = None,
+    test_marker: TestMarker | None = None,
 ) -> FastAPI:
     """``evaluator`` / ``audio`` / ``transcriber`` / ``story_coach`` override the Sarvam and OpenAI services
     (tests inject fakes)."""
@@ -134,6 +142,7 @@ def create_app(
             new_chars_per_day=settings.voice_new_chars_per_day,
         ),
         story_coach=story_coach or build_story_coach(settings, pool),
+        test_marker=test_marker or build_test_marker(settings, pool),
         listener=listener,
         transcriber=transcriber if transcriber is not None else build_transcriber(settings),
         limits={
