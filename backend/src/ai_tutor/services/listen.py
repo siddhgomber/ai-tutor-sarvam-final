@@ -27,7 +27,7 @@ from typing import Any, Protocol
 from urllib.parse import urlencode
 
 from ..logs import log
-from .audio import LISTEN_RATE, pcm_to_wav
+from .audio import LISTEN_RATE, Booster, boost, pcm_to_wav
 
 SARVAM_WS = "wss://api.sarvam.ai/speech-to-text/ws"
 LANGUAGE = "en-IN"  # Indian English: Hindi words she uses still come through (Devanagari or Roman letters)
@@ -84,6 +84,14 @@ class SpeechUnavailable(RuntimeError):
     """Saaras could not be reached; the teacher simply tries again."""
 
 
+# The real checker is on but there is no Sarvam key: say so plainly, instead of "We didn't catch that"
+# for every reply (the teacher can't fix this; whoever runs VANI can).
+HEARING_OFF = (
+    "VANI can’t listen yet: speech recognition isn’t set up. "
+    "(For whoever runs VANI: add SARVAM_API_KEY to backend/.env and restart.)"
+)
+
+
 # ------------------------------------------------------------------------------ streaming
 
 
@@ -99,6 +107,7 @@ class _SaarasSession:
         self._finished = False
         self._parts: list[str] = []
         self._queue: asyncio.Queue[object] = asyncio.Queue()
+        self._boost = Booster()  # a quiet microphone is raised to a level Saaras can hear
         self._reader = asyncio.create_task(self._read())
 
     async def _read(self) -> None:
@@ -116,7 +125,8 @@ class _SaarasSession:
             await self._reader
 
     async def _send(self, pcm: bytes) -> None:
-        audio = {"data": base64.b64encode(pcm).decode(), "sample_rate": str(LISTEN_RATE), "encoding": "audio/wav"}
+        data = base64.b64encode(self._boost(pcm)).decode()
+        audio = {"data": data, "sample_rate": str(LISTEN_RATE), "encoding": "audio/wav"}
         await self._ws.send(json.dumps({"audio": audio}))
 
     async def send_audio(self, pcm: bytes) -> None:
@@ -247,8 +257,8 @@ class SaarasTranscriber:
         if not audio:
             return ""
         wav = mime_type in ("audio/wav", "audio/x-wav")
-        if wav and (pcm := _pcm16k(audio)) is not None and len(pcm) > REST_PIECE_SECONDS * LISTEN_RATE * 2:
-            return await self.transcribe_pcm(pcm)  # long: in pieces under the REST limit
+        if wav and (pcm := _pcm16k(audio)) is not None:
+            return await self.transcribe_pcm(pcm)  # raised if quiet, and in pieces under the REST limit
         return await self._send(audio, mime_type)
 
     async def _send(self, audio: bytes, mime_type: str) -> str:
@@ -272,6 +282,7 @@ class SaarasTranscriber:
     async def transcribe_pcm(self, pcm: bytes) -> str:
         """Any length: split into pieces under the REST limit, at the quietest moment near each cut so no
         word is cut in half, and sent one after another (a failure stops the rest: nothing more is billed)."""
+        pcm = await asyncio.to_thread(boost, pcm)  # a quiet microphone, raised to a level Saaras can hear
         texts = []
         for part in split_pcm(pcm):
             texts.append(await self._send(pcm_to_wav(part, LISTEN_RATE), "audio/wav"))

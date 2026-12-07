@@ -86,9 +86,10 @@ export default function StoryPage() {
       }
       const mic = live.check();
       if (mic.dead) return micSilent();
-      // She spoke but the stream brought back nothing (a broken socket, an antivirus web shield):
-      // upload the local copy instead, and record that way from now on.
-      if ((!story || !story.heard) && mic.heardSpeech) {
+      // The stream brought back nothing: the socket broke (an antivirus web shield, a proxy), or she
+      // spoke (perhaps very softly) and no words came. Upload the local copy instead, from now on.
+      const broke = streamError instanceof ApiError && streamError.code === 'network';
+      if ((!story || !story.heard) && (broke || mic.heardSpeech || mic.quiet)) {
         const audio = await live.recording();
         if (audio) {
           setMode('upload');

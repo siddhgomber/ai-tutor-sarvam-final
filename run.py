@@ -6,6 +6,7 @@
   python run.py --prod          build the React app once and serve everything from :8000
   python run.py --create-admin  add a database-console admin (asks for username + password)
   python run.py --setup-env     (re)write backend/.env (OpenAI + Sarvam keys, or the offline checker)
+  python run.py --check-audio   test hearing, voice and checking with your keys (Saaras, Bulbul, GPT-6 Luna)
   python run.py --no-browser    don't open a browser tab
   python run.py --host 0.0.0.0  reach it from other devices on your network
 
@@ -224,6 +225,29 @@ def create_admin() -> None:
         cli("create-admin", username)
 
 
+def report_hearing() -> None:
+    """Say plainly whether VANI can hear: a missing Sarvam key otherwise shows up only as "We didn't
+    catch that" on every reply."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8000/api/ready", timeout=5) as r:
+            hearing = json.loads(r.read().decode()).get("hearing", "")
+    except Exception:
+        return
+    if hearing == "saaras":
+        say("run", "Hearing:           Saaras v4 (live captions, and the recording as a fallback)")
+    elif hearing == "saaras-rest":
+        say("run", "Hearing:           Saaras v4 (recordings only: LIVE_LISTEN is off)")
+    elif hearing == "demo":
+        say("run", "Hearing:           offline demo (EVALUATOR=rules: no speech recognition, sample replies)")
+    elif hearing == "off":
+        say(
+            "err",
+            "Hearing is OFF: SARVAM_API_KEY is empty in backend/.env, so VANI can't hear any reply. "
+            "Add the key (python run.py --setup-env), then restart.",
+        )
+    say("run", "Each reply logs a 'hearing' line here (path, seconds, peak_db, words: never her words or audio).")
+
+
 def port_free(port: int) -> bool:
     import socket
 
@@ -304,6 +328,11 @@ def main() -> int:
         "--create-admin", action="store_true", help="add a console admin and exit"
     )
     ap.add_argument("--setup-env", action="store_true", help="rewrite backend/.env")
+    ap.add_argument(
+        "--check-audio",
+        action="store_true",
+        help="test Saaras, Bulbul and GPT-6 Luna with your keys, then exit",
+    )
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument(
         "--host", default="127.0.0.1", help="backend host (0.0.0.0 for your LAN)"
@@ -319,6 +348,8 @@ def main() -> int:
     if args.create_admin:
         create_admin()
         return 0
+    if args.check_audio:
+        return cli("audio-check")
     if admin_count() == 0 and sys.stdin.isatty():
         say("run", "No console admin yet.")
         create_admin()
@@ -384,6 +415,7 @@ def main() -> int:
             f"Learner entry:     {url}/in?uid=<learner id>&name=<name>   (demo: {demo})",
         )
         say("run", f"Database console:  {url}/admin")
+        report_hearing()
         if not args.no_browser:
             webbrowser.open(demo)
 

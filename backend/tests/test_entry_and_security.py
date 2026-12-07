@@ -122,6 +122,7 @@ def test_ready_reports_database(client: TestClient) -> None:
         "database_fallback": False,
         "signed_links": "none",  # development without ENTRY_LINK_SECRET accepts unsigned links
         "evaluator": "rules",
+        "hearing": "demo",  # the offline checker: no speech recognition
     }
     assert body["database_kind"] in {"sqlite", "postgresql"}  # postgresql when TEST_DATABASE_URL is set
 

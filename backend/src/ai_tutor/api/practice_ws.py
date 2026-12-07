@@ -38,12 +38,12 @@ from starlette.websockets import WebSocketState
 from ..deps import AppState, learner_for_token
 from ..logs import log
 from ..models import Learner
-from ..services.audio import LISTEN_RATE
+from ..services.audio import LISTEN_RATE, duration_ms, peak, peak_db
 from ..services.evaluator import EvaluationUnavailable
 from ..services.heard import make_token
 from ..services.journey import Journey
 from ..services.learner import save_story
-from ..services.listen import Heard, Listener, SpeechUnavailable
+from ..services.listen import HEARING_OFF, Heard, Listener, SpeechUnavailable
 
 router = APIRouter()
 
@@ -275,16 +275,30 @@ class Bridge:
     async def transcript(self) -> str:
         """Her words: the stream's final transcript, else the recording sent to Saaras' REST endpoint.
         In offline mode (no Saaras at all) there is none, and the rules checker uses its demo reply."""
-        if self.heard is not None:
+        pcm = bytes(self.pcm)
+        level = {"seconds": round(duration_ms(pcm, LISTEN_RATE) / 1000, 1), "peak_db": peak_db(pcm)}
+        if self.heard:
+            log.info("hearing", path="stream", words=len(self.heard.split()), **level)
             return self.heard
         transcriber = self.st.transcriber
-        if transcriber is None or not self.pcm:
+        if transcriber is None:
+            if self.st.evaluator.name != "rules":
+                log.warning("hearing", path="off", hint="SARVAM_API_KEY is empty", **level)
+                raise ClientError("unavailable", HEARING_OFF)
             # Offline demo only (rules checker): there is no speech recognition to trust or replace.
-            return self.caption.strip() if self.st.evaluator.name == "rules" else ""
+            return self.caption.strip()
+        if not pcm or peak(pcm) == 0:  # nothing from the microphone at all: nothing to send
+            log.info("hearing", path="silent", words=0, **level)
+            return ""
+        # The stream gave nothing (unavailable, cut short, or no words in it): the whole recording goes to
+        # Saaras' REST endpoint, raised first if it is quiet.
         try:
-            return await transcriber.transcribe_pcm(bytes(self.pcm))
+            words = await transcriber.transcribe_pcm(pcm)
         except SpeechUnavailable:
+            log.warning("hearing", path="rest", failed=True, **level)
             raise ClientError("unavailable", "Couldn’t hear that just now. Please try again.") from None
+        log.info("hearing", path="stream+rest" if self.heard is not None else "rest", words=len(words.split()), **level)
+        return words
 
 
 class ReplyBridge(Bridge):

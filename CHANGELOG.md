@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.3 — December 2026
+
+Windows, still "We didn't catch that" (VANI run on the teacher's own PC, Chrome). The microphone worked,
+so the sound reached VANI, but no words came back, and nothing said why.
+
+- **No Sarvam key is now said plainly.** With the GPT-6 Luna checker on and `SARVAM_API_KEY` empty, every
+  reply used to come back as "We didn't catch that". Now the screen says speech recognition isn't set up,
+  `/api/ready` reports `"hearing": "off"`, and `python run.py` prints "Hearing is OFF" in red at start.
+- **Quiet microphones are raised before Saaras hears them.** Windows laptop mics often record very softly
+  (low input volume, far-field array mics). Audio quieter than about -20 dBFS is raised (at most +24 dB)
+  on the live stream and on uploads. A normal microphone is never touched.
+- **An empty live stream is retried with the whole recording.** If Saaras' stream finished with no words,
+  the recording now goes to its REST endpoint as well (pure digital silence is never sent).
+- **The browser's own copy is uploaded when the live socket breaks**, even if her voice was too soft to
+  count as speech.
+- **"Your microphone is very quiet"** help (in conversations and the English check), with how to turn the
+  input volume up on Windows, when a soft recording still gave no words.
+- `python run.py --check-audio` tests Saaras, Bulbul and GPT-6 Luna with your keys. Each reply logs one
+  `hearing` line (path, seconds, peak level, word count; never her words or audio).
+
 ## 1.5.2 — December 2026
 
 **Fix: replies weren't recognised on Windows.** Three Windows-specific ways the audio never reached

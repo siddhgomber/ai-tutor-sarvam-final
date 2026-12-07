@@ -824,3 +824,95 @@ def test_luna_reads_the_final_answer_among_several_items() -> None:
     final = response(luna_json() + " trailing text")
     answer = parse_answer(SimpleNamespace(output=[note, *final.output]))  # type: ignore[attr-defined]
     assert answer.status == "on_topic" and answer.errors[0].original == "she settle"
+
+
+# ---- quiet microphones, an empty stream, and no Sarvam key (VANI on a Windows laptop) --------------
+
+
+def test_quiet_audio_is_raised_and_normal_audio_is_left_alone() -> None:
+    from ai_tutor.services.audio import MAX_GAIN, QUIET_PEAK, Booster, boost, peak, peak_db
+
+    quiet = b"\x2c\x01" * 1600  # 300: a soft voice on a laptop mic, about -41 dBFS
+    assert peak(boost(quiet)) > peak(quiet) * 10 and peak_db(quiet) < -40
+    normal = (QUIET_PEAK + 100).to_bytes(2, "little", signed=True) * 1600
+    assert boost(normal) == normal  # a normal microphone is never touched
+    hiss = b"\x01\x00" * 1600
+    assert peak(boost(hiss)) == int(MAX_GAIN)  # room noise is raised at most MAX_GAIN, never to "speech"
+    assert boost(b"\x00\x00" * 10) == b"\x00\x00" * 10 and peak_db(b"") == -96.0
+    stream = Booster()
+    first = peak(stream(quiet))
+    loud_piece = b"\x10\x27" * 1600  # 10000: she leans in
+    assert peak(stream(loud_piece)) <= 32767 and peak(stream(quiet)) < first  # the gain only goes down
+
+
+def test_saaras_gets_quiet_audio_raised_on_both_paths() -> None:
+    from ai_tutor.services.audio import peak
+    from ai_tutor.services.listen import SaarasTranscriber, _SaarasSession
+
+    quiet = b"\x2c\x01" * 16_000  # 1 s at -41 dBFS
+
+    async def stream() -> list[bytes]:
+        ws = FakeSaarasSocket([], [_data("Good morning.")])
+        session = _SaarasSession(ws)
+        await session.send_audio(quiet)
+        await session.finish()
+        _ = [e async for e in session.events()]
+        await session.close()
+        return [base64.b64decode(m["audio"]["data"]) for m in ws.sent if "audio" in m]
+
+    assert all(peak(chunk) > 3000 for chunk in asyncio.run(stream()))
+
+    sent: list[bytes] = []
+
+    class STT:
+        async def transcribe(self, *, file: tuple[str, bytes, str], **kwargs: Any) -> object:
+            sent.append(file[1])
+            return SimpleNamespace(transcript="Good morning.")
+
+    stt = SaarasTranscriber("key")
+    stt._client = SimpleNamespace(speech_to_text=STT())
+    assert asyncio.run(stt.transcribe(pcm_to_wav(quiet, 16_000), "audio/wav")) == "Good morning."
+    assert peak(wav_to_pcm(sent[0])[0]) > 3000  # a short upload is raised too, not only long ones
+
+
+def test_socket_retries_the_recording_when_the_stream_heard_no_words(settings: Settings) -> None:
+    transcriber = FakeTranscriber(GOOD)
+    with make_client(settings, None, FakeListener([Heard("")]), transcriber) as c:
+        enter(c)
+        c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+        _, msg = speak(c, {"turnId": "mg-1"}, frames=2)
+    assert transcriber.calls == ["audio/wav"] and msg["heard"]["transcript"] == GOOD
+
+
+def test_socket_digital_silence_is_not_sent_to_saaras(settings: Settings) -> None:
+    transcriber = FakeTranscriber(GOOD)
+    with make_client(settings, None, FakeListener([Heard("")]), transcriber) as c:
+        enter(c)
+        c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+        with c.websocket_connect("/ws/practice/morning-greeting", headers=ORIGIN) as ws:
+            ws.send_text(json.dumps({"type": "start", "turnId": "mg-1"}))
+            assert ws.receive_json()["type"] == "ready"
+            ws.send_bytes(b"\x00\x00" * 640)
+            ws.send_text(json.dumps({"type": "stop"}))
+            while (msg := ws.receive_json())["type"] != "heard":
+                pass
+    assert transcriber.calls == [] and msg["heard"] == {"transcript": "", "heardToken": ""}
+
+
+def test_no_sarvam_key_is_said_plainly_not_heard_as_silence(settings: Settings) -> None:
+    """The real checker with no Sarvam key used to answer every reply with "We didn't catch that"."""
+    from ai_tutor.services.listen import HEARING_OFF
+
+    luna = settings.model_copy(update={"evaluator": "luna"})
+    with make_client(luna, None, None) as c:
+        assert c.get("/api/ready").json()["hearing"] == "off"
+        enter(c)
+        c.post("/api/tutor/moments/morning-greeting/run", json={}, headers=CSRF)
+        _, msg = speak(c, {"turnId": "mg-1"}, frames=2)
+        assert msg["type"] == "error" and msg["code"] == "unavailable" and msg["message"] == HEARING_OFF
+        files = {"audio": ("reply.wav", pcm_to_wav(FRAME, 16_000), "audio/wav")}
+        r = c.post("/api/tutor/moments/morning-greeting/listen", data={"turn_id": "mg-1"}, files=files, headers=CSRF)
+        assert r.status_code == 503 and HEARING_OFF in r.text
+    with make_client(settings, None, FakeListener([]), FakeTranscriber()) as c:
+        assert c.get("/api/ready").json()["hearing"] == "saaras"
+

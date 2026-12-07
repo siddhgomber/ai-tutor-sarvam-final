@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile, status
 from pydantic import Field
 
 from ..deps import DB, CurrentLearner, limit, state
+from ..logs import log
 from ..models import Learner
 from ..schemas import (
     Camel,
@@ -34,11 +36,12 @@ from ..schemas import (
 )
 from ..services import english, groups
 from ..services import learner as svc
+from ..services.audio import duration_ms, peak_db, wav_to_pcm
 from ..services.content import to_public
 from ..services.evaluator import EvaluationUnavailable
 from ..services.heard import check_token, make_token
 from ..services.journey import Journey
-from ..services.listen import SpeechUnavailable
+from ..services.listen import HEARING_OFF, SpeechUnavailable
 from ..services.voice import VoiceUnavailable
 
 router = APIRouter(prefix="/api/tutor", tags=["practice"])
@@ -60,13 +63,30 @@ async def _transcript(request: Request, data: bytes | None, mime: str | None, ty
     uses the browser's own transcript, so the real checker can never be fed typed text."""
     st = state(request)
     if st.transcriber is None:
-        return (typed or "").strip() if st.evaluator.name == "rules" else ""
+        if st.evaluator.name == "rules":
+            return (typed or "").strip()
+        log.warning("hearing", path="off", hint="SARVAM_API_KEY is empty")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, HEARING_OFF)
     if data is None:
         return ""
+    level = _level(data, mime)
     try:
-        return await st.transcriber.transcribe(data, mime or "audio/webm")
+        words = await st.transcriber.transcribe(data, mime or "audio/webm")
     except SpeechUnavailable:
+        log.warning("hearing", path="upload", failed=True, **level)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Couldn’t hear that just now. Please try again.") from None
+    log.info("hearing", path="upload", words=len(words.split()), **level)
+    return words
+
+
+def _level(data: bytes, mime: str | None) -> dict[str, Any]:
+    """How long and how loud an upload was, for the hearing log (never the audio itself)."""
+    out: dict[str, Any] = {"kind": mime or "?", "kb": len(data) // 1024}
+    if mime in ("audio/wav", "audio/x-wav"):
+        with contextlib.suppress(Exception):
+            pcm, rate = wav_to_pcm(data)
+            out |= {"seconds": round(duration_ms(pcm, rate) / 1000, 1), "peak_db": peak_db(pcm)}
+    return out
 
 
 # ---- the onboarding English test -------------------------------------------------------------------------

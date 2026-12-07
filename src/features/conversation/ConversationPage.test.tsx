@@ -153,6 +153,19 @@ describe('Conversation', () => {
     expect(await screen.findByRole('heading', { name: 'Well said!' })).toBeInTheDocument();
   });
 
+  it('says how to turn up a very quiet microphone when nothing was caught', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    vi.spyOn(api, 'listen').mockResolvedValue({ transcript: '', heardToken: '' });
+    renderRoute('/moments/morning-greeting', api);
+    fakeMic.quiet = true;
+    await user.click(await screen.findByRole('button', { name: 'Start speaking your reply' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    const help = await screen.findByRole('alert', { name: 'Your microphone is very quiet' });
+    expect(help).toHaveTextContent('turn its volume up to 80–100');
+    expect(screen.getAllByRole('alert')).toHaveLength(1); // the quiet-mic help, not the plain "didn't catch that"
+  });
+
   it('asks to try again when nothing was heard', async () => {
     const user = userEvent.setup();
     renderRoute('/moments/morning-greeting');

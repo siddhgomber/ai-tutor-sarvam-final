@@ -61,3 +61,61 @@ def resample(pcm: bytes, src_rate: int, dst_rate: int) -> bytes:
         b = src[min(j + 1, last)]
         out[i] = int(a + (b - a) * frac)
     return out.tobytes()
+
+
+# ---- quiet microphones ----------------------------------------------------------------------------
+# Many Windows laptops record very softly (input level low, a far-field array mic, the wrong input): the
+# browser gets real sound, but so faint that Saaras hears no words. Quiet audio is raised before it goes
+# to Saaras; a normal microphone (speech peaks well above QUIET_PEAK) is never touched.
+QUIET_PEAK = 3_277  # about -20 dBFS
+TARGET_PEAK = 16_384  # about -6 dBFS
+MAX_GAIN = 16.0  # at most +24 dB, so room noise is never blown up into "speech"
+
+
+def _samples(pcm: bytes) -> array[int]:
+    samples = array("h")
+    samples.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    return samples
+
+
+def peak(pcm: bytes) -> int:
+    """The loudest sample (0–32768)."""
+    samples = _samples(pcm)
+    return max(max(samples), -min(samples)) if samples else 0
+
+
+def peak_db(pcm: bytes) -> float:
+    """The loudest sample in dBFS (0 = full scale; -96 for silence), for the hearing log."""
+    import math
+
+    loudest = peak(pcm)
+    return round(20 * math.log10(loudest / 32768), 1) if loudest else -96.0
+
+
+def gain_for(loudest: int) -> float:
+    if loudest <= 0 or loudest >= QUIET_PEAK:
+        return 1.0
+    return min(MAX_GAIN, TARGET_PEAK / loudest)
+
+
+def amplify(pcm: bytes, gain: float) -> bytes:
+    if gain == 1.0:
+        return pcm
+    return array("h", (max(-32768, min(32767, int(x * gain))) for x in _samples(pcm))).tobytes()
+
+
+def boost(pcm: bytes) -> bytes:
+    """A whole recording raised to a normal level if it is quiet (unchanged otherwise)."""
+    return amplify(pcm, gain_for(peak(pcm)))
+
+
+class Booster:
+    """The same for a live stream: the gain follows the loudest sample so far, so it only ever goes down
+    (no pumping) and her voice is never clipped by more than one 250 ms piece."""
+
+    def __init__(self) -> None:
+        self.loudest = 0
+
+    def __call__(self, pcm: bytes) -> bytes:
+        self.loudest = max(self.loudest, peak(pcm))
+        return amplify(pcm, gain_for(self.loudest))
