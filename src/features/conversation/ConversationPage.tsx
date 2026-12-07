@@ -197,7 +197,7 @@ export default function ConversationPage() {
               ) : micOff ? (
                 <MicOffCard onRetry={() => void c.startRecording()} />
               ) : phase === 'not-heard' && c.micIssue ? (
-                <MicHelp />
+                <MicHelp kind={c.micIssue} />
               ) : phase === 'not-heard' ? (
                 <Notice icon={<EarIcon size={20} strokeWidth={2.4} />} title={t.conversation.notHeardTitle} body={t.conversation.notHeardBody} alert />
               ) : phase === 'redirect' && c.reply?.reprompt ? (

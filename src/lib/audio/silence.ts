@@ -32,6 +32,14 @@ export function waveRms(analyser: AnalyserNode, buffer: Float32Array<ArrayBuffer
  */
 export const DEAD_MIC_RMS = 1e-5;
 export const DEAD_MIC_AFTER_MS = 2_500;
+/**
+ * A very quiet microphone: real sound, but it never got as loud as the "quiet room" level, so it never
+ * counted as speech. Common on Windows laptops (input volume low, a far-away array mic). The server raises
+ * quiet audio before Saaras hears it; if nothing is caught even then, she is told how to turn it up.
+ */
+export const QUIET_MIC_RMS = 0.015;
+
+export type MicIssue = 'dead' | 'quiet';
 
 /** What the microphone gave during one recording. */
 export interface MicCheck {
@@ -39,6 +47,8 @@ export interface MicCheck {
   heardSpeech: boolean;
   /** Nothing at all came from the microphone (see DEAD_MIC_RMS). */
   dead: boolean;
+  /** Some sound, but very little (see QUIET_MIC_RMS). */
+  quiet: boolean;
 }
 
 export function micWatch() {
@@ -59,7 +69,9 @@ export function micWatch() {
     },
     result(): MicCheck {
       // A very short recording may be over before the microphone has even started: never "dead" then.
-      return { heardSpeech: heard, dead: since !== null && last - since >= 1_000 && peak < DEAD_MIC_RMS };
+      const long = since !== null && last - since >= 1_000;
+      const dead = long && peak < DEAD_MIC_RMS;
+      return { heardSpeech: heard, dead, quiet: long && !dead && !heard && peak < QUIET_MIC_RMS };
     },
   };
 }

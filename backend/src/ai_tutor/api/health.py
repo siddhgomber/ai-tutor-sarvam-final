@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request, Response
 from sqlalchemy import text
 
 from .. import __version__
-from ..deps import state
+from ..deps import AppState, state
 
 router = APIRouter(prefix="/api", tags=["health"])
 
@@ -42,4 +42,13 @@ async def ready(request: Request, response: Response) -> dict[str, object]:
         "database_fallback": st.settings.sqlite_fallback,  # True: no PostgreSQL configured, running on SQLite
         "signed_links": st.link_secret_source,  # env | generated | none
         "evaluator": st.evaluator.name,
+        "hearing": hearing(st),
     }
+
+
+def hearing(st: AppState) -> str:
+    """How VANI hears her: "saaras" (live stream + REST), "saaras-rest" (uploads only), "demo" (offline
+    rules checker, no speech recognition) or "off" (the real checker with no Sarvam key: nothing is heard)."""
+    if st.transcriber is not None:
+        return "saaras" if st.listener is not None else "saaras-rest"
+    return "demo" if st.evaluator.name == "rules" else "off"

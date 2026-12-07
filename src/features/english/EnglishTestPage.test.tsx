@@ -105,6 +105,19 @@ describe('English check', () => {
     expect(screen.getByRole('button', { name: 'Skip this question' })).toBeInTheDocument();
   });
 
+  it('a very quiet microphone: nothing caught, so she is told how to turn it up', async () => {
+    const user = userEvent.setup();
+    const api = testApi();
+    vi.spyOn(api, 'listenTest').mockResolvedValue({ transcript: '', heardToken: '' });
+    renderRoute('/english-test', api);
+    await user.click(await screen.findByRole('button', { name: 'Start the check' }));
+    fakeMic.quiet = true;
+    await user.click(await screen.findByRole('button', { name: 'Start speaking your answer' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByRole('alert', { name: 'Your microphone is very quiet' })).toHaveTextContent('Settings → System → Sound → Input');
+    expect(screen.getByRole('button', { name: 'Skip this question' })).toBeInTheDocument();
+  });
+
   it('home invites her to take the check until it is done', async () => {
     renderRoute('/');
     const invite = (await screen.findByRole('heading', { name: 'Find your English score' })).closest('section') as HTMLElement;

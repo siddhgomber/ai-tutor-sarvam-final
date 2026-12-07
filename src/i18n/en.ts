@@ -504,6 +504,14 @@ export const en = {
       'In the browser, click the microphone or lock icon in the address bar and choose the right microphone.',
     ],
     thenRetry: 'Then tap the mic and try again.',
+    quietTitle: 'Your microphone is very quiet',
+    quietBody: 'We heard only a little sound, not enough to catch your words. Please:',
+    quietSteps: [
+      'Speak in your normal voice, close to the computer (about an arm’s length).',
+      'On Windows: Settings → System → Sound → Input. Choose the microphone you use and turn its volume up to 80–100.',
+      'If you have a headset or earphones with a microphone, try those.',
+      'In the browser, click the microphone or lock icon in the address bar and check the right microphone is chosen.',
+    ],
   },
   english: {
     title: 'Your English check',

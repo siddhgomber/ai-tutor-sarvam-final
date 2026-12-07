@@ -205,7 +205,7 @@ export function useRecorder({
     watch.current = micWatch();
     let media: MediaStream;
     try {
-      const asked = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const asked = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new DOMException('The microphone did not start', 'TimeoutError')), MIC_TIMEOUT_MS);

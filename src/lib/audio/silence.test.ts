@@ -53,7 +53,7 @@ describe('a dead microphone (Windows privacy settings, the wrong input, a mute k
     const dead = micWatch();
     for (let t = 0; t <= 3_000; t += 66) dead.update(0, t, false);
     expect(dead.deadNow(3_000)).toBe(true);
-    expect(dead.result()).toEqual({ heardSpeech: false, dead: true });
+    expect(dead.result()).toEqual({ heardSpeech: false, dead: true, quiet: false });
 
     const quietRoom = micWatch(); // noise suppression keeps a quiet room very low, but never at zero
     for (let t = 0; t <= 3_000; t += 66) quietRoom.update(0.0004, t, false);
@@ -64,5 +64,15 @@ describe('a dead microphone (Windows privacy settings, the wrong input, a mute k
     for (let t = 0; t <= 400; t += 66) tap.update(0, t, false);
     expect(tap.result().dead).toBe(false);
     expect(tap.deadNow(400)).toBe(false);
+  });
+
+  it('tells a very quiet microphone (a Windows laptop at low input volume) from a normal one', () => {
+    const quiet = micWatch(); // real sound, but it never got past the quiet-room level
+    for (let t = 0; t <= 3_000; t += 66) quiet.update(0.008, t, false);
+    expect(quiet.result()).toEqual({ heardSpeech: false, dead: false, quiet: true });
+
+    const normal = micWatch();
+    for (let t = 0; t <= 3_000; t += 66) normal.update(t > 500 ? 0.08 : 0.004, t, t > 800);
+    expect(normal.result()).toEqual({ heardSpeech: true, dead: false, quiet: false });
   });
 });

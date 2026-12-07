@@ -5,6 +5,7 @@ import { useApplyReply, useApplyRun, useListen, useMoment, useRun, useStartRun, 
 import { useLocationState } from '@/hooks/useLocationState';
 import { liveReplySupported, useLiveReply } from '@/hooks/useLiveReply';
 import { useRecorder } from '@/hooks/useRecorder';
+import type { MicCheck, MicIssue } from '@/lib/audio/silence';
 import { prefetchVoice } from '@/lib/audio/voice';
 import { newReplyId } from '@/lib/replyId';
 import { useSpeech } from '@/lib/speech';
@@ -73,7 +74,7 @@ export function useConversation(momentId: MomentId) {
   const [mode, setMode] = useState<CaptureMode>(() => (liveReplySupported() ? 'live' : 'upload'));
   const [liveError, setLiveError] = useState<ApiError | null>(null);
   /** The last recording got nothing at all from the microphone: show how to fix it. */
-  const [micIssue, setMicIssue] = useState(false);
+  const [micIssue, setMicIssue] = useState<MicIssue | null>(null);
   const stopRef = useRef<() => void>(() => undefined);
   const autoStop = useCallback(() => stopRef.current(), []);
   const live = useLiveReply(momentId, { onMaxDuration: autoStop, onSilence: autoStop });
@@ -188,10 +189,12 @@ export function useConversation(momentId: MomentId) {
     [restingPhase, resync],
   );
 
-  /** Her words came back: show them so she can check (and fix) them before they are sent. */
-  const gotWords = useCallback((h: Heard) => {
+  /** Her words came back: show them so she can check (and fix) them before they are sent. Nothing caught
+   * from a very quiet microphone: say how to turn it up. */
+  const gotWords = useCallback((h: Heard, mic?: MicCheck) => {
     if (!h.transcript.trim()) {
       setHeard(null);
+      if (mic?.quiet) setMicIssue('quiet');
       return setPhase('not-heard');
     }
     replyId.current = newReplyId(); // one id per reply sent, so a resend is never counted twice
@@ -203,7 +206,7 @@ export function useConversation(momentId: MomentId) {
   /** Nothing at all came from the microphone (on Windows: privacy settings, the wrong input, a mute key). */
   const micSilent = useCallback(() => {
     setHeard(null);
-    setMicIssue(true);
+    setMicIssue('dead');
     setPhase('not-heard');
   }, []);
 
@@ -212,7 +215,7 @@ export function useConversation(momentId: MomentId) {
     stopSpeech();
     setLiveError(null);
     setHeard(null);
-    setMicIssue(false);
+    setMicIssue(null);
     setPhase('requesting');
     if (mode === 'upload') {
       await recorder.start();
@@ -245,23 +248,27 @@ export function useConversation(momentId: MomentId) {
         }
         const mic = live.check();
         if (mic.dead) return micSilent();
-        // She spoke but the stream brought back nothing (a broken socket, an antivirus web shield):
-        // upload the local copy instead, and record that way from now on.
-        if ((!words || !words.transcript.trim()) && mic.heardSpeech && !(streamError instanceof ApiError && streamError.code === 'conflict')) {
+        // The stream brought back nothing: the socket broke (an antivirus web shield, a proxy), or she
+        // spoke (perhaps very softly) and no words came. Upload the local copy (a separate recording of
+        // the same microphone) instead, and record that way from now on.
+        const conflict = streamError instanceof ApiError && streamError.code === 'conflict';
+        const broke = streamError instanceof ApiError && streamError.code === 'network';
+        if (!conflict && (!words || !words.transcript.trim()) && (broke || mic.heardSpeech || mic.quiet)) {
           const audio = await live.recording();
           if (audio) {
             setMode('upload');
-            gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript: null }));
+            gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript: null }), mic);
             return;
           }
         }
         if (streamError) throw streamError;
-        if (words) gotWords(words);
+        if (words) gotWords(words, mic);
         return;
       }
       const { audio, transcript } = await recorder.stop();
-      if (recorder.check().dead) return micSilent();
-      gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript }));
+      const mic = recorder.check();
+      if (mic.dead) return micSilent();
+      gotWords(await listen.mutateAsync({ turnId: turn.id, audio, transcript }), mic);
     } catch (err) {
       failed(err);
     } finally {
